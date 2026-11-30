@@ -104,6 +104,12 @@ main{max-width:1100px;margin:0 auto;padding:16px}
 .vistab button{border:0;background:var(--card);padding:6px 14px;font-weight:600;color:var(--muted)}
 .vistab button[aria-current=true]{background:var(--ink);color:#fff}
 .vistab-sp{display:inline-block;width:8px}
+.csel{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 12px}
+.csel .chip{padding-right:4px}
+.csel-l{display:grid;gap:2px;max-height:55vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:4px 8px;margin-top:8px}
+.csel-l label{display:flex;align-items:center;gap:10px;padding:7px 2px;border-bottom:1px solid var(--line);cursor:pointer}
+.csel-l label:last-child{border-bottom:0}
+.csel-l small{color:var(--muted);margin-left:auto}
 .stampa-b{margin:0 0 12px 8px;vertical-align:top}
 .solo-stampa{display:none}
 .griglia tr.tot td{font-weight:700;border-top:2px solid var(--line)}
@@ -2379,11 +2385,15 @@ function vistaDisp(){
   const idsV=new Set(turniV.map(t=>t.id));
   const fonte = ()=>soloAss ? S.ass : [...S.cand,...S.ass];
   const coinvolti=new Set(fonte().filter(x=>idsV.has(x.turno_id)).map(x=>x.collaboratore_id));
-  const righe = (soloCand ? S.collab.filter(c=>coinvolti.has(c.id)) : attivi).slice().sort((a,b)=>a.nome.localeCompare(b.nome));
+  // filtro collaboratori: se ne avete scelto uno o più, si vedono solo loro (anche se non si sono candidati)
+  const sel = S.collabSel && S.collabSel.size ? S.collabSel : null;
+  const righe = (sel ? S.collab.filter(c=>sel.has(c.id)) : soloCand ? S.collab.filter(c=>coinvolti.has(c.id)) : attivi).slice().sort((a,b)=>a.nome.localeCompare(b.nome));
   h+=`<span class="vistab-sp"></span><div class="vistab"><button aria-current="${filtro==='cand'}" onclick="filtroCand('cand')">Solo candidati e assegnati</button><button aria-current="${soloAss}" onclick="filtroCand('ass')">Solo assegnati</button><button aria-current="${!soloCand}" onclick="filtroCand('tutti')">Tutti</button></div>`
-    +`<button class="btn pic stampa-b" onclick="schermoCand(true)">⛶ Schermo intero</button><button class="btn pic stampa-b" onclick="stampaCand()">🖨 Stampa</button><button class="btn pic stampa-b" onclick="whatsappCand()">💬 WhatsApp</button>`;
+    +`<button class="btn pic stampa-b ${sel?'pri':''}" onclick="formCollabSel()">👤 Collaboratori: ${sel?sel.size:'tutti'}</button><button class="btn pic stampa-b" onclick="schermoCand(true)">⛶ Schermo intero</button><button class="btn pic stampa-b" onclick="stampaCand()">🖨 Stampa</button><button class="btn pic stampa-b" onclick="whatsappCand()">💬 WhatsApp</button>`;
+  if(sel) h+='<div class="csel"><span class="note">Solo:</span>'+righe.map(c=>`<span class="chip">${esc(c.nome)}<button type="button" aria-label="Togli ${esc(c.nome)}" onclick="togliCollabSel('${c.id}')">×</button></span>`).join('')
+    +'<button class="btn pic" onclick="S.collabSel=null; vistaDisp()">Mostra tutti</button></div>';
   const sediTit = sediMese.filter(p=>sedeScelta(p.id)).map(p=>p.nome).join(', ');
-  const tit=`<b>Candidature · ${esc(nomeMese(S.mese))}</b> · ${esc(sediTit)}${soloAss?' · solo assegnati':soloCand?'':' · tutti i collaboratori'}`;
+  const tit=`<b>Candidature · ${esc(nomeMese(S.mese))}</b> · ${esc(sediTit)}${soloAss?' · solo assegnati':soloCand||sel?'':' · tutti i collaboratori'}`;
   if(!righe.length){ m.innerHTML=h+`<div class="vuoto">${soloAss?'Nessuno è ancora in squadra nei turni scelti.':soloCand?'Nessuno si è ancora candidato ai turni scelti.':'Nessun collaboratore attivo.'}</div>`; return; }
   // a schermo intero (telefono in orizzontale): solo la tabella, con il tasto per uscire
   h+=`<div class="full-barra"><span>${tit}</span><button class="btn pic" onclick="schermoCand(false)">✕ Chiudi</button></div>`;
@@ -2392,12 +2402,12 @@ function vistaDisp(){
   // per la stampa il mese è diviso in due fogli (1–15 e 16–fine), così la scritta è più grande
   const meta=turniV.filter(t=>+t.data.slice(8)<=15), resto=turniV.filter(t=>+t.data.slice(8)>15);
   h+=[meta,resto].filter(x=>x.length).map((parte,i,tutte)=>{
-    const rp = soloCand ? righe.filter(c=>fonte().some(x=>x.collaboratore_id===c.id && parte.some(t=>t.id===x.turno_id))) : righe;
+    const rp = soloCand && !sel ? righe.filter(c=>fonte().some(x=>x.collaboratore_id===c.id && parte.some(t=>t.id===x.turno_id))) : righe;
     return `<div class="solo-stampa stampa-parte"><div class="stampa-tit">${tit}${tutte.length>1?` · ${i?'dal 16':'1–15'}`:''}</div>`
       +(rp.length?`<div class="griglia">${tabellaCand(parte,rp,nScelte,soloAss)}</div>`:`<p class="note">${soloAss?'Nessuno in squadra':'Nessun candidato'} in questi giorni.</p>`)
       +`<p class="note">${soloAss?'★ = in squadra · in alto in squadra/posti del turno.':'✓ = candidato · ★ = in squadra · in alto candidati/posti del turno.'}</p></div>`;
   }).join('');
-  S.candImg={turniV,righe,nScelte,soloAss,soloCand,fonte,sedi:sediTit,filtro:soloAss?'solo assegnati':soloCand?'':'tutti i collaboratori'};
+  S.candImg={turniV,righe,nScelte,soloAss,soloCand:soloCand&&!sel,fonte,sedi:sediTit,filtro:soloAss?'solo assegnati':soloCand||sel?'':'tutti i collaboratori'};
   m.innerHTML=h;
   document.body.classList.toggle('tab-full', !!S.tabFull);
 }
@@ -2429,6 +2439,22 @@ function tabellaCand(turniV,righe,nScelte,soloAss){
   return h+'</tbody></table>';
 }
 function filtroCand(v){ S.filtroRighe=v; vistaDisp(); }
+function togliCollabSel(id){ if(S.collabSel){ S.collabSel.delete(id); if(!S.collabSel.size) S.collabSel=null; } vistaDisp(); }
+// scelta di uno o più collaboratori da vedere nella tabella (nessuna spunta = tutti)
+function formCollabSel(){
+  const idsV=new Set(S.turni.filter(t=>!t.annullato && sedeScelta(t.piscina_id)).map(t=>t.id));
+  const nC=id=>S.cand.filter(x=>x.collaboratore_id===id && idsV.has(x.turno_id)).length, nA=id=>S.ass.filter(x=>x.collaboratore_id===id && idsV.has(x.turno_id)).length;
+  const lista=S.collab.filter(c=>c.attivo || nC(c.id) || nA(c.id) || (S.collabSel&&S.collabSel.has(c.id))).sort((a,b)=>a.nome.localeCompare(b.nome));
+  apriDialog('Quali collaboratori vedere', `
+    <input type="search" placeholder="Cerca nome…" oninput="const q=this.value.toLowerCase(); document.querySelectorAll('.csel-l label').forEach(l=>l.style.display=l.dataset.n.includes(q)?'':'none')">
+    <div class="gca" style="margin-top:8px"><button type="button" class="btn pic" onclick="document.querySelectorAll('.csel-l label').forEach(l=>{ if(l.style.display!=='none') l.querySelector('input').checked=true; })">Seleziona tutti</button><button type="button" class="btn pic" onclick="document.querySelectorAll('.csel-l input').forEach(i=>i.checked=false)">Togli tutti</button></div>
+    <div class="csel-l">${lista.map(c=>{ const k=nC(c.id), a=nA(c.id);
+      return `<label data-n="${esc(c.nome.toLowerCase())}"><input type="checkbox" name="c" value="${c.id}" ${S.collabSel&&S.collabSel.has(c.id)?'checked':''}> ${esc(c.nome)}<small>${[k?k+' cand.':'', a?a+' ★':''].filter(Boolean).join(' · ')}</small></label>`; }).join('')}</div>
+    <p class="note">Senza nessuna spunta si vedono tutti, come prima.</p>`, f=>{
+    const ids=[...f.querySelectorAll('input[name=c]:checked')].map(i=>i.value);
+    S.collabSel = ids.length ? new Set(ids) : null; vistaDisp();
+  }, 'Mostra');
+}
 // ---------- TABELLA CANDIDATURE COME IMMAGINE (per WhatsApp) ----------
 // la stessa tabella che si vede (stesse sedi e stesso filtro righe), disegnata in un'immagine PNG.
 // Come la stampa: se i turni sono più di 16 si divide in 1–15 e dal 16, così si legge bene sul telefono.
