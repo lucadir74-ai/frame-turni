@@ -2635,7 +2635,7 @@ function calendarioCand(turni){
 }
 function giornoCand(d){
   S.gcAperti=new Set(); S.gcPersone=false;   // ogni giorno si apre con le liste chiuse
-  apriDialog(nomeGiorno(d).replace(/^./,c=>c.toUpperCase()), `<div id="gc" data-d="${d}"></div>`);
+  apriDialog(nomeGiorno(d).replace(/^./,c=>c.toUpperCase()), `<div id="gc" data-d="${d}"></div>`, null, null, 'Chiudi giorno');
   renderGC();
 }
 // elenco di chi è in squadra (★, sfondo verde chiaro) e dei candidati, con i tasti Foto/Stampa e "Aggiungi candidato":
@@ -2691,7 +2691,7 @@ function renderGC(){
     const nFuori = sedeNascosta(t.piscina_id) ? k.filter(x=>!ass.some(a=>a.collaboratore_id===x.collaboratore_id) && giaInSquadraAltrove(x.collaboratore_id,t)).length : 0;
     const stato = t.annullato ? '<span class="stato ann">Annullato</span>'
       : t.pubblicato ? '<span class="stato pubb">✓ Squadra pubblicata</span>' : '<span class="stato bozza">Squadra da pubblicare</span>';
-    return `<div class="gct ${t.annullato?'':t.pubblicato?'pubb':'bozza'}" style="border-left:6px solid ${coloreSede(p)}">
+    return `<div class="gct ${t.annullato?'':t.pubblicato?'pubb':'bozza'}" data-t="${t.id}" style="border-left:6px solid ${coloreSede(p)}">
       <div class="t-head"><b>${esc(p.nome)}</b><span class="t-ora">${hm(t.ora_inizio)}–${hm(t.ora_fine)}</span> ${stato}</div>
       <div class="note">Servono ${t.fotografi} foto + ${t.stampatori} stampa · candidati <b>${k.length}</b>${nFuori?' (di cui '+nFuori+' già in squadra altrove)':''} · in squadra <b class="${nF>=t.fotografi&&nS>=t.stampatori?'okc':'koc'}">${ass.length}/${posti}</b> (foto ${nF}/${t.fotografi}, stampa ${nS}/${t.stampatori})</div>
       ${t.annullato?'':`<button type="button" class="gc-apri" aria-expanded="${S.gcAperti.has(t.id)}" onclick="apriListaGC('${t.id}')">${S.gcAperti.has(t.id)?'Nascondi':'Mostra'} candidati e squadra <span class="note">(${new Set([...k.map(x=>x.collaboratore_id),...ass.map(a=>a.collaboratore_id)]).size})</span><span class="sp"></span><span class="fr">▾</span></button>
@@ -2703,6 +2703,14 @@ function renderGC(){
       <div class="gca" style="margin-top:6px"><button type="button" class="btn pic" onclick="chiudiDialog(); formTurno('${t.id}')">Modifica data e orari</button></div>
     </div>`;
   }).join('') || '<div class="vuoto">Nessun turno in questo giorno.</div>';
+  // con una lista di candidati aperta, in fondo accanto a "Chiudi giorno" compare "Nascondi candidati"
+  const f=document.querySelector('#dlg .dlg-f'); if(f){ f.querySelector('.gc-nasc')?.remove();
+    if(S.gcAperti.size) f.insertAdjacentHTML('afterbegin','<button type="button" class="btn gc-nasc" onclick="nascondiListeGC()">Nascondi candidati</button>'); }
+}
+function nascondiListeGC(){
+  const primo=[...document.querySelectorAll('#gc .gct')].find(x=>S.gcAperti.has(x.dataset.t))?.dataset.t;
+  S.gcAperti.clear(); renderGC();
+  const c=primo && document.querySelector(`#gc .gct[data-t="${primo}"]`); if(c) c.scrollIntoView({block:'nearest'});
 }
 function apriListaGC(id){ if(S.gcAperti.has(id)) S.gcAperti.delete(id); else S.gcAperti.add(id); renderGC(); }
 // dopo un cambio nella finestra del giorno: ricarica i dati e ridisegna sia la griglia dietro sia la finestra
