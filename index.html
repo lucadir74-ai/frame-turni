@@ -2395,19 +2395,22 @@ function vistaDisp(){
   const sediTit = sediMese.filter(p=>sedeScelta(p.id)).map(p=>p.nome).join(', ');
   const tit=`<b>Candidature · ${esc(nomeMese(S.mese))}</b> · ${esc(sediTit)}${soloAss?' · solo assegnati':soloCand||sel?'':' · tutti i collaboratori'}`;
   if(!righe.length){ m.innerHTML=h+`<div class="vuoto">${soloAss?'Nessuno è ancora in squadra nei turni scelti.':soloCand?'Nessuno si è ancora candidato ai turni scelti.':'Nessun collaboratore attivo.'}</div>`; return; }
+  // con dei collaboratori scelti: solo i turni in cui almeno uno di loro è candidato o in squadra
+  const turniT = sel ? turniV.filter(t=>fonte().some(x=>x.turno_id===t.id && sel.has(x.collaboratore_id))) : turniV;
+  if(!turniT.length){ m.innerHTML=h+`<div class="vuoto">${righe.length===1?esc(righe[0].nome)+(soloAss?' non è in squadra':' non si è candidato')+' in nessun turno':'Nessuno dei collaboratori scelti è '+(soloAss?'in squadra':'candidato')+' in qualche turno'} delle sedi scelte.</div>`; return; }
   // a schermo intero (telefono in orizzontale): solo la tabella, con il tasto per uscire
   h+=`<div class="full-barra"><span>${tit}</span><button class="btn pic" onclick="schermoCand(false)">✕ Chiudi</button></div>`;
   const legenda = soloAss ? '★ = in squadra · in alto quanti sono in squadra sui posti del turno.' : '✓ = candidato · ★ = in squadra · in alto i candidati sui posti del turno.';
-  h+='<div class="griglia schermo">'+tabellaCand(turniV,righe,nScelte,soloAss)+`</div><p class="note">${legenda}</p>`;
+  h+='<div class="griglia schermo">'+tabellaCand(turniT,righe,nScelte,soloAss)+`</div><p class="note">${legenda}${sel&&turniT.length<turniV.length?' Si vedono solo i turni in cui '+(righe.length===1?'è':'almeno uno è')+(soloAss?' in squadra.':' candidato o in squadra.'):''}</p>`;
   // per la stampa il mese è diviso in due fogli (1–15 e 16–fine), così la scritta è più grande
-  const meta=turniV.filter(t=>+t.data.slice(8)<=15), resto=turniV.filter(t=>+t.data.slice(8)>15);
+  const meta=turniT.filter(t=>+t.data.slice(8)<=15), resto=turniT.filter(t=>+t.data.slice(8)>15);
   h+=[meta,resto].filter(x=>x.length).map((parte,i,tutte)=>{
     const rp = soloCand && !sel ? righe.filter(c=>fonte().some(x=>x.collaboratore_id===c.id && parte.some(t=>t.id===x.turno_id))) : righe;
     return `<div class="solo-stampa stampa-parte"><div class="stampa-tit">${tit}${tutte.length>1?` · ${i?'dal 16':'1–15'}`:''}</div>`
       +(rp.length?`<div class="griglia">${tabellaCand(parte,rp,nScelte,soloAss)}</div>`:`<p class="note">${soloAss?'Nessuno in squadra':'Nessun candidato'} in questi giorni.</p>`)
       +`<p class="note">${soloAss?'★ = in squadra · in alto in squadra/posti del turno.':'✓ = candidato · ★ = in squadra · in alto candidati/posti del turno.'}</p></div>`;
   }).join('');
-  S.candImg={turniV,righe,nScelte,soloAss,soloCand:soloCand&&!sel,fonte,sedi:sediTit,filtro:soloAss?'solo assegnati':soloCand||sel?'':'tutti i collaboratori'};
+  S.candImg={turniV:turniT,righe,nScelte,soloAss,soloCand:soloCand&&!sel,fonte,sedi:sediTit,filtro:soloAss?'solo assegnati':soloCand||sel?'':'tutti i collaboratori'};
   m.innerHTML=h;
   document.body.classList.toggle('tab-full', !!S.tabFull);
 }
