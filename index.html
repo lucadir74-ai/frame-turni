@@ -2416,30 +2416,77 @@ function vistaDisp(){
 }
 // soloAss: si vedono solo le stelle (in squadra); le candidature restano nascoste e le caselle vuote non si toccano,
 // così non si aggiunge per sbaglio una candidatura che poi non si vedrebbe. I conteggi diventano "in squadra".
+// Colonne della tabella: le piscine (sedi nascoste) dello stesso giorno e della stessa fascia stanno in UNA colonna,
+// come la "disponibilità" che i ragazzi danno dal calendario; le sedi con nome visibile (Christmas) restano una colonna per turno.
+function colonneCand(turni){
+  const out=[], gruppi={};
+  turni.forEach(t=>{
+    if(!sedeNascosta(t.piscina_id)){ out.push({turni:[t], data:t.data}); return; }
+    const k=t.data+'_'+fasciaDi(t);
+    if(!gruppi[k]){ gruppi[k]={turni:[], data:t.data, nasc:true}; out.push(gruppi[k]); }
+    gruppi[k].turni.push(t);
+  });
+  out.forEach(c=>{ const tt=c.turni;
+    c.ini=tt.map(t=>hm(t.ora_inizio)).sort()[0]; c.fin=tt.map(t=>hm(t.ora_fine)).sort().pop();
+    c.posti=tt.reduce((n,t)=>n+(t.fotografi||0)+(t.stampatori||0),0);
+    const nomi=tt.map(t=>(piscinaById(t.piscina_id)||{nome:'?'}).nome);
+    c.sede = tt.length===1 ? nomi[0] : tt.length===2 ? nomi.join(' + ') : tt.length+' piscine';
+    c.sedeLunga = nomi.join(', ');
+    c.ids=tt.map(t=>t.id); });
+  return out;
+}
+// quante persone diverse sono candidate (o in squadra) nella colonna
+function contaCol(c,soloAss){ return new Set((soloAss?S.ass:S.cand).filter(k=>c.ids.includes(k.turno_id)).map(k=>k.collaboratore_id)).size; }
+function statoCol(c,cid,soloAss){
+  const sq=S.ass.some(x=>c.ids.includes(x.turno_id)&&x.collaboratore_id===cid);
+  const kk=soloAss?[]:S.cand.filter(x=>c.ids.includes(x.turno_id)&&x.collaboratore_id===cid);
+  // piscine: candidato qui ma già in squadra in un'altra sede alla stessa ora → grigio
+  const altrove = !sq && kk.length && c.nasc ? giaInSquadraAltrove(cid,c.turni.find(t=>t.id===kk[0].turno_id)) : null;
+  return { sq, k:kk.length>0, altrove };
+}
+// soloAss: si vedono solo le stelle (in squadra); le candidature restano nascoste e le caselle vuote non si toccano,
+// così non si aggiunge per sbaglio una candidatura che poi non si vedrebbe. I conteggi diventano "in squadra".
 function tabellaCand(turniV,righe,nScelte,soloAss){
-  const conta = t => (soloAss?S.ass:S.cand).filter(k=>k.turno_id===t.id).length;
-  let h='<table><thead><tr><th class="nome">Collaboratore</th>'+turniV.map(t=>{
-    const [y,mm,g]=t.data.split('-').map(Number); const wd=new Date(y,mm-1,g).toLocaleDateString('it-IT',{weekday:'short'});
-    const nc=conta(t), posti=(t.fotografi||0)+(t.stampatori||0);
-    return `<th class="ev">${wd} ${g}<div class="pisc">${nScelte>1?esc((piscinaById(t.piscina_id)||{nome:'?'}).nome)+'<br>':''}<span class="ore">${hm(t.ora_inizio)}–${hm(t.ora_fine)}</span><br><span class="${nc>=posti?'pieno':'manca'}">${nc}/${posti}</span></div></th>`;
+  const cols=colonneCand(turniV);
+  let h='<table><thead><tr><th class="nome">Collaboratore</th>'+cols.map(c=>{
+    const [y,mm,g]=c.data.split('-').map(Number); const wd=new Date(y,mm-1,g).toLocaleDateString('it-IT',{weekday:'short'});
+    const nc=contaCol(c,soloAss);
+    return `<th class="ev" title="${esc(c.sedeLunga)}">${wd} ${g}<div class="pisc">${nScelte>1||c.turni.length>1?esc(c.sede)+'<br>':''}<span class="ore">${c.ini}–${c.fin}</span><br><span class="${nc>=c.posti?'pieno':'manca'}">${nc}/${c.posti}</span></div></th>`;
   }).join('')+'</tr></thead><tbody>';
-  righe.forEach(c=>{
-    h+=`<tr><td class="nome">${esc(c.nome)}</td>`+turniV.map(t=>{
-      const k=!soloAss && S.cand.some(x=>x.turno_id===t.id&&x.collaboratore_id===c.id);
-      const sq=S.ass.some(x=>x.turno_id===t.id&&x.collaboratore_id===c.id);
+  righe.forEach(p=>{
+    h+=`<tr><td class="nome">${esc(p.nome)}</td>`+cols.map(c=>{
+      const {sq,k,altrove}=statoCol(c,p.id,soloAss);
       if(soloAss && !sq) return '<td><div class="fx"><button disabled style="cursor:default"></button></div></td>';
-      // piscine: candidato qui ma già in squadra in un'altra sede alla stessa ora → grigio, e passando sopra si vede dove
-      const altrove = !sq && k && sedeNascosta(t.piscina_id) ? giaInSquadraAltrove(c.id,t) : null;
-      const tit = sq ? 'In squadra' : altrove ? testoAltrove(altrove) : k ? 'Candidato: tocca per togliere' : 'Tocca per candidare';
-      return `<td><div class="fx"><button class="${sq?'sq':k?'si':''} ${altrove?'altrove':''}" title="${esc(tit)}" onclick="toggleCand('${c.id}','${t.id}')">${sq?'★':k?'✓':''}</button></div></td>`;
+      const tit = sq ? 'In squadra'+(c.turni.length>1?': tocca per aprire il giorno':'') : altrove ? testoAltrove(altrove) : k ? 'Candidato: tocca per togliere' : 'Tocca per candidare'+(c.turni.length>1?' (vale per '+c.sedeLunga+')':'');
+      return `<td><div class="fx"><button class="${sq?'sq':k?'si':''} ${altrove?'altrove':''}" title="${esc(tit)}" onclick="toggleCandCol('${p.id}','${c.ids.join(',')}')">${sq?'★':k?'✓':''}</button></div></td>`;
     }).join('')+'</tr>';
   });
-  // ultima riga: totale candidati per turno (ripetuto in fondo, comodo sulla stampa)
-  h+=`<tr class="tot"><td class="nome">${soloAss?'In squadra':'Candidati'}</td>`+turniV.map(t=>{
-    const nc=conta(t), posti=(t.fotografi||0)+(t.stampatori||0);
-    return `<td class="${nc>=posti?'pieno':'manca'}">${nc}</td>`;
+  // ultima riga: totale candidati per colonna (ripetuto in fondo, comodo sulla stampa)
+  h+=`<tr class="tot"><td class="nome">${soloAss?'In squadra':'Candidati'}</td>`+cols.map(c=>{
+    const nc=contaCol(c,soloAss); return `<td class="${nc>=c.posti?'pieno':'manca'}">${nc}</td>`;
   }).join('')+'</tr>';
   return h+'</tbody></table>';
+}
+// tocco su una casella: con un solo turno come prima; con più piscine candida o toglie su tutte insieme
+async function toggleCandCol(cid,lista){
+  const ids=lista.split(','); if(ids.length===1) return toggleCand(cid,ids[0]);
+  const t0=S.turni.find(t=>t.id===ids[0]);
+  if(S.ass.some(a=>ids.includes(a.turno_id)&&a.collaboratore_id===cid)){ giornoCand(t0.data); return; }   // in squadra: si gestisce dal giorno
+  const mie=S.cand.filter(x=>ids.includes(x.turno_id)&&x.collaboratore_id===cid), reali=mie.filter(x=>!x.virtuale);
+  const chi=(collabById(cid)||{nome:'questa persona'}).nome, quando=nomeGiorno(t0.data)+', '+NOMI_FASCIA[fasciaDi(t0)].toLowerCase();
+  if(mie.length){
+    if(!reali.length){ toast(chi+' è disponibile tutto il giorno: per toglierla, togli la disponibilità di tutto il giorno.',true); return; }
+    if(!confirm('Togliere la disponibilità di '+chi+'?\n\n'+quando+' (tutte le piscine)')) return;
+    if(!confirm('Confermi di nuovo? La disponibilità di '+chi+' verrà cancellata.')) return;
+    const r=await sb.from('tp_candidature').delete().in('id',reali.map(x=>x.id));
+    if(errore(r.error)) return;
+    S.cand=estendiCand(S.cand.filter(x=>!reali.includes(x)));
+  } else {
+    const r=await sb.from('tp_candidature').insert(ids.map(tid=>({collaboratore_id:cid, turno_id:tid}))).select();
+    if(errore(r.error)) return;
+    S.cand=estendiCand([...S.cand, ...r.data]);
+  }
+  const sx=document.querySelector('.griglia')?.scrollLeft; vistaDisp(); const g=document.querySelector('.griglia'); if(g) g.scrollLeft=sx||0;
 }
 function filtroCand(v){ S.filtroRighe=v; vistaDisp(); }
 function togliCollabSel(id){ if(S.collabSel){ S.collabSel.delete(id); if(!S.collabSel.size) S.collabSel=null; } vistaDisp(); }
@@ -2464,7 +2511,7 @@ function formCollabSel(){
 async function canvasCand(d,turni,righe,parte){
   try{ await Promise.all([document.fonts.load('700 18px Jost'),document.fonts.load('500 13px Jost')]); }catch(e){}
   const F="'Jost',system-ui,sans-serif", {soloAss,nScelte}=d, piuSedi=nScelte>1;
-  const conta = t => (soloAss?S.ass:S.cand).filter(k=>k.turno_id===t.id).length;
+  turni=colonneCand(turni);   // stesse colonne della tabella (piscine dello stesso giorno e fascia insieme)
   const ora=v=>hm(v).replace(/:00$/,'');
   const sc=2, pad=24, titH=70, headH=piuSedi?96:80, rowH=34, colW=54, totH=34;
   const m=document.createElement('canvas').getContext('2d'); m.font='600 15px '+F;
@@ -2490,9 +2537,9 @@ async function canvasCand(d,turni,righe,parte){
     x.fillStyle=MUTED; x.font='500 12px '+F; x.fillText(dt.toLocaleDateString('it-IT',{weekday:'short'}), cx, y0+16);
     x.fillStyle=PINK; x.font='700 20px '+F; x.fillText(String(gg), cx, y0+38);
     let y2=y0+54;
-    if(piuSedi){ x.fillStyle=INK; x.font='600 10px '+F; let n=(piscinaById(t.piscina_id)||{nome:'?'}).nome; while(n.length>3 && x.measureText(n).width>colW-4) n=n.slice(0,-1); x.fillText(n, cx, y2); y2+=14; }
-    x.fillStyle=MUTED; x.font='500 10px '+F; x.fillText(ora(t.ora_inizio)+'–'+ora(t.ora_fine), cx, y2);
-    const nc=conta(t), posti=(t.fotografi||0)+(t.stampatori||0);
+    if(piuSedi){ x.fillStyle=INK; x.font='600 10px '+F; let n=t.turni.length>1?'Piscine':t.sede; while(n.length>3 && x.measureText(n).width>colW-4) n=n.slice(0,-1); x.fillText(n, cx, y2); y2+=14; }
+    x.fillStyle=MUTED; x.font='500 10px '+F; x.fillText(ora(t.ini)+'–'+ora(t.fin), cx, y2);
+    const nc=contaCol(t,soloAss), posti=t.posti;
     x.fillStyle=nc>=posti?OK:KO; x.font='700 13px '+F; x.fillText(nc+'/'+posti, cx, y2+17);
   });
   x.textAlign='left';
@@ -2504,9 +2551,7 @@ async function canvasCand(d,turni,righe,parte){
     x.fillStyle=INK; x.font='600 15px '+F; x.textBaseline='middle'; x.textAlign='left'; x.fillText(c.nome, pad+4, ry+rowH/2+1);
     turni.forEach((t,i)=>{
       const cx=x0+i*colW+colW/2, cy=ry+rowH/2;
-      const sq=S.ass.some(y=>y.turno_id===t.id&&y.collaboratore_id===c.id);
-      const k=!soloAss && S.cand.some(y=>y.turno_id===t.id&&y.collaboratore_id===c.id);
-      const altrove = !sq && k && sedeNascosta(t.piscina_id) ? giaInSquadraAltrove(c.id,t) : null;
+      const {sq,k,altrove}=statoCol(t,c.id,soloAss);
       x.textAlign='center';
       if(sq){ x.fillStyle=PINK; rr(cx-13,cy-12,26,24,5); x.fill(); x.fillStyle='#fff'; x.font='700 14px '+F; x.fillText('★', cx, cy+1); }
       else if(k){ x.fillStyle=altrove?'#BDBDC2':INK; rr(cx-13,cy-12,26,24,5); x.fill(); x.fillStyle='#fff'; x.font='700 14px '+F; x.fillText('✓', cx, cy+1); }
@@ -2518,7 +2563,7 @@ async function canvasCand(d,turni,righe,parte){
   const ty=y0+headH+rowH*righe.length;
   x.fillStyle=INK; x.fillRect(pad, ty, W-pad*2, 2);
   x.textBaseline='middle'; x.textAlign='left'; x.font='700 15px '+F; x.fillText(soloAss?'In squadra':'Candidati', pad+4, ty+totH/2+1);
-  turni.forEach((t,i)=>{ const nc=conta(t), posti=(t.fotografi||0)+(t.stampatori||0);
+  turni.forEach((t,i)=>{ const nc=contaCol(t,soloAss), posti=t.posti;
     x.textAlign='center'; x.fillStyle=nc>=posti?OK:KO; x.font='700 15px '+F; x.fillText(String(nc), x0+i*colW+colW/2, ty+totH/2+1); });
   // legenda
   const ly=ty+totH+30; let lx=pad;
