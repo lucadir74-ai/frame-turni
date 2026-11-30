@@ -53,6 +53,12 @@ main{max-width:1100px;margin:0 auto;padding:16px}
 .giorno{margin:22px 0 8px;font:700 1.05rem var(--fc);text-transform:capitalize;display:flex;align-items:baseline;gap:10px}
 .giorno small{font:500 .85rem var(--f);color:var(--muted);text-transform:none}
 .evento{background:var(--card);border:1px solid var(--line);border-left:8px solid var(--c);border-radius:12px;padding:12px 14px;margin-bottom:14px}
+.ev-tabs{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;margin-bottom:6px;scrollbar-width:thin}
+.ev-tab{flex:none;display:inline-flex;align-items:center;gap:7px;background:var(--card);border:1px solid var(--line);border-radius:99px;padding:6px 14px;font-weight:600;font-size:.9rem;white-space:nowrap;color:var(--ink);cursor:pointer}
+.ev-tab i{width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}
+.ev-tab small{font-weight:500;color:var(--muted)}
+.ev-tab[aria-pressed=true]{background:var(--water);border-color:var(--water);color:#fff}
+.ev-tab[aria-pressed=true] small{color:#fff;opacity:.85}
 .ev-head{display:flex;justify-content:space-between;gap:10px;font-size:1.1rem}
 .ev-stat{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:.88rem;color:var(--muted);margin:8px 0 2px}
 .ev-stat .pieno{color:var(--ok);font-weight:600}.ev-stat .manca{color:var(--warn);font-weight:600}.ev-stat .ko{color:var(--red);font-weight:600}
@@ -669,19 +675,32 @@ function vistaTurni(){
   const eventi=[...(S.eventi||[])].sort((x,y)=>x.data_inizio.localeCompare(y.data_inizio));
   const senza=S.turni.filter(t=>!t.evento_id || !eventi.some(e=>e.id===t.evento_id));
   if(!eventi.length && !senza.length){ m.innerHTML=h+'<div class="vuoto">Nessun evento in questo mese. Crea il primo con “Nuovo evento”.</div>'; return; }
-  eventi.forEach(e=>{ h+=cardEvento(e, S.turni.filter(t=>t.evento_id===e.id)); });
-  if(senza.length) h+=cardEvento(null, senza);
+  // tasti per vedere un evento alla volta (oppure tutti)
+  const chiavi=[...eventi.map(e=>e.id), ...(senza.length?['senza']:[])];
+  let sel=S.evSel; if(sel===undefined){ try{ sel=localStorage.getItem('ft-evsel')||'tutti'; }catch(_){ sel='tutti'; } }
+  S.evSel=sel;   // la scelta resta anche cambiando mese: se l'evento qui non c'è, si vedono tutti
+  if(sel!=='tutti' && !chiavi.includes(sel)) sel='tutti';
+  if(chiavi.length>1){
+    const tab=(k,nome,col,n)=>`<button class="ev-tab" style="--c:${col}" aria-pressed="${sel===k}" onclick="scegliEvento('${k}')">${col?'<i></i>':''}${esc(nome)}${n!=null?` <small>${n}</small>`:''}</button>`;
+    h+='<div class="ev-tabs" role="toolbar" aria-label="Scegli evento">'+tab('tutti','Tutti','',null)
+      +eventi.map(e=>{ const p=piscinaById(e.piscina_id)||{nome:'?'}; return tab(e.id, e.nome||p.nome, coloreSede(p), S.turni.filter(t=>t.evento_id===e.id).length); }).join('')
+      +(senza.length?tab('senza','Turni senza evento','var(--grigio)',senza.length):'')+'</div>';
+  }
+  eventi.forEach(e=>{ if(sel==='tutti'||sel===e.id) h+=cardEvento(e, S.turni.filter(t=>t.evento_id===e.id), sel!=='tutti'); });
+  if(senza.length && (sel==='tutti'||sel==='senza')) h+=cardEvento(null, senza, sel!=='tutti');
   m.innerHTML=h;
+  const at=m.querySelector('.ev-tab[aria-pressed=true]'); if(at && sel!=='tutti') at.scrollIntoView({block:'nearest',inline:'center'});
 }
 function periodoEvento(e){
   const f=d=>{ const [y,m,g]=d.split('-').map(Number); return new Date(y,m-1,g).toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short'}); };
   return e.data_inizio===e.data_fine ? f(e.data_inizio) : 'dal '+f(e.data_inizio)+' al '+f(e.data_fine);
 }
-function cardEvento(e, turni){
+function cardEvento(e, turni, solo){
   const p = piscinaById(e ? e.piscina_id : turni[0]?.piscina_id) || {nome:'?'};
   const key = e ? e.id : 'senza';
   if(!S.aperti) S.aperti={};
-  const aperto = key in S.aperti ? S.aperti[key] : turni.length<=8;
+  // visto da solo, l'evento mostra i turni (salvo che si sia scelto di nasconderli)
+  const aperto = key in S.aperti ? S.aperti[key] : (solo || turni.length<=8);
   const validi=turni.filter(t=>!t.annullato), ann=turni.length-validi.length;
   // giornate scoperte, da oggi in poi: conta SOLO i turni di questo evento (persone contate una volta sola, ruolo foto/stampa);
   // gli altri eventi non lo rendono scoperto, ma chi è già in squadra altrove alla stessa ora non è disponibile qui
@@ -728,6 +747,7 @@ function apriTurno(id){
   document.getElementById('dlg').dataset.tipo='turno';
 }
 function apriEvento(k,v){ S.aperti[k]=v; vistaTurni(); }
+function scegliEvento(k){ S.evSel=k; try{ localStorage.setItem('ft-evsel',k); }catch(_){} vistaTurni(); window.scrollTo(0,0); }
 
 function cardTurno(t){
         const p=piscinaById(t.piscina_id)||{nome:'?',importanza:1};
