@@ -581,8 +581,31 @@ async function dopoLogin(user){
     return;
   }
   S.collab = data;
+  const v=leggiVista();
   await caricaTutto();
+  if(v) requestAnimationFrame(()=>{ const g=document.querySelector('.griglia'); if(g) g.scrollLeft=v.sx||0; window.scrollTo(0,v.y||0); });
 }
+// ricaricando la pagina si resta dove si era: scheda, mese, sedi, vista e filtri della tabella, scorrimento
+// (sessionStorage: vale solo per questa finestra; riaprendo l'app da capo si parte da Eventi e dal mese corrente)
+function salvaVista(){
+  if(!S.me) return;
+  const g=document.querySelector('.griglia');
+  try{ sessionStorage.setItem('ft-vista', JSON.stringify({ tab:S.tab, mese:S.mese, candVista:S.candVista, filtroRighe:S.filtroRighe,
+    sediEscluse:S.sediEscluse?[...S.sediEscluse]:null, collabSel:S.collabSel?[...S.collabSel]:null, sx:g?g.scrollLeft:0, y:window.scrollY })); }catch(_){}
+}
+function leggiVista(){
+  let v; try{ v=JSON.parse(sessionStorage.getItem('ft-vista')||'null'); }catch(_){ v=null; }
+  if(!v) return null;
+  if(['turni','disponibilita','collaboratori','piscine','incassi','riepilogo'].includes(v.tab)) S.tab=v.tab;
+  if(/^\d{4}-\d{2}$/.test(v.mese||'')) S.mese=v.mese;
+  if(v.candVista) S.candVista=v.candVista;
+  if(v.filtroRighe) S.filtroRighe=v.filtroRighe;
+  if(Array.isArray(v.sediEscluse)) S.sediEscluse=new Set(v.sediEscluse);
+  if(Array.isArray(v.collabSel) && v.collabSel.length) S.collabSel=new Set(v.collabSel);
+  return v;
+}
+window.addEventListener('pagehide', salvaVista);
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='hidden') salvaVista(); });
 
 // ---------- dati ----------
 async function caricaAnagrafiche(){
@@ -2469,17 +2492,19 @@ function tabellaCand(turniV,righe,nScelte,soloAss){
 }
 // tocco su una casella: con un solo turno come prima; con più piscine candida o toglie su tutte insieme
 async function toggleCandCol(cid,lista){
-  const ids=lista.split(','); if(ids.length===1) return toggleCand(cid,ids[0]);
+  const ids=lista.split(',');
+  // in squadra (★): finestrella per togliere dalla squadra e, se c'è, anche la candidatura
+  if(S.ass.some(a=>ids.includes(a.turno_id)&&a.collaboratore_id===cid)){ menuStella(cid,lista); return; }
+  if(ids.length===1) return toggleCand(cid,ids[0]);
   const t0=S.turni.find(t=>t.id===ids[0]);
-  if(S.ass.some(a=>ids.includes(a.turno_id)&&a.collaboratore_id===cid)){ giornoCand(t0.data); return; }   // in squadra: si gestisce dal giorno
   const mie=S.cand.filter(x=>ids.includes(x.turno_id)&&x.collaboratore_id===cid), reali=mie.filter(x=>!x.virtuale);
   const chi=(collabById(cid)||{nome:'questa persona'}).nome, quando=nomeGiorno(t0.data)+', '+NOMI_FASCIA[fasciaDi(t0)].toLowerCase();
   if(mie.length){
     if(!reali.length){ toast(chi+' è disponibile tutto il giorno: per toglierla, togli la disponibilità di tutto il giorno.',true); return; }
     if(!confirm('Togliere la disponibilità di '+chi+'?\n\n'+quando+' (tutte le piscine)')) return;
     if(!confirm('Confermi di nuovo? La disponibilità di '+chi+' verrà cancellata.')) return;
-    const r=await sb.from('tp_candidature').delete().in('id',reali.map(x=>x.id));
-    if(errore(r.error)) return;
+    const r=await sb.from('tp_candidature').delete().in('id',reali.map(x=>x.id)).select('id');
+    if(errore(r.error) || nonCancellato(r)) return;
     S.cand=estendiCand(S.cand.filter(x=>!reali.includes(x)));
   } else {
     const r=await sb.from('tp_candidature').insert(ids.map(tid=>({collaboratore_id:cid, turno_id:tid}))).select();
@@ -2487,6 +2512,46 @@ async function toggleCandCol(cid,lista){
     S.cand=estendiCand([...S.cand, ...r.data]);
   }
   const sx=document.querySelector('.griglia')?.scrollLeft; vistaDisp(); const g=document.querySelector('.griglia'); if(g) g.scrollLeft=sx||0;
+}
+// il database a volte non cancella senza dare errore (permessi): se non ha tolto nessuna riga lo diciamo, invece di far finta
+function nonCancellato(r){
+  if(r && Array.isArray(r.data) && !r.data.length){ toast('Il database non ha cancellato nulla (permessi mancanti?). Ricarica la pagina e riprova.',true); ricarica(); return true; }
+  return false;
+}
+// tocco su una ★ della tabella: togli dalla squadra, oppure dalla squadra e anche la candidatura
+function menuStella(cid,lista){
+  const ids=lista.split(','), chi=(collabById(cid)||{nome:'Questa persona'}).nome;
+  const ass=S.ass.filter(a=>ids.includes(a.turno_id)&&a.collaboratore_id===cid);
+  const cand=S.cand.filter(x=>ids.includes(x.turno_id)&&x.collaboratore_id===cid&&!x.virtuale);
+  const virt=S.cand.some(x=>ids.includes(x.turno_id)&&x.collaboratore_id===cid&&x.virtuale);
+  const t0=S.turni.find(t=>t.id===ass[0].turno_id);
+  const dove=ass.map(a=>{ const t=S.turni.find(x=>x.id===a.turno_id)||{}; const p=piscinaById(t.piscina_id); return (p?esc(p.nome)+' · ':'')+hm(t.ora_inizio)+'–'+hm(t.ora_fine)+' · '+(a.ruolo==='F'?'foto':'stampa'); }).join('<br>');
+  const pubb=ass.some(a=>(S.turni.find(t=>t.id===a.turno_id)||{}).pubblicato);
+  apriDialog(chi+' · '+nomeGiorno(t0.data), `
+    <p><b>★ In squadra</b><br><span class="note">${dove}</span></p>
+    ${pubb?'<p class="note">La squadra è già pubblicata: '+esc(chi)+' vede di essere in turno.</p>':''}
+    <div class="gca" style="flex-direction:column;align-items:stretch;gap:8px">
+      <button type="button" class="btn pic del" onclick="togliStella('${cid}','${lista}',false)">Togli dalla squadra${cand.length||virt?' (resta candidato ✓)':''}</button>
+      ${cand.length?`<button type="button" class="btn pic del" onclick="togliStella('${cid}','${lista}',true)">Togli dalla squadra e anche la candidatura</button>`:''}
+      <button type="button" class="btn pic" onclick="chiudiDialog(); giornoCand('${t0.data}')">Apri il giorno</button>
+    </div>`, null, null, 'Annulla');
+}
+async function togliStella(cid,lista,ancheCand){
+  const ids=lista.split(','), chi=(collabById(cid)||{nome:'questa persona'}).nome;
+  const ass=S.ass.filter(a=>ids.includes(a.turno_id)&&a.collaboratore_id===cid);
+  const cand=ancheCand ? S.cand.filter(x=>ids.includes(x.turno_id)&&x.collaboratore_id===cid&&!x.virtuale) : [];
+  if(!confirm((ancheCand?'Togliere '+chi+' dalla squadra e cancellare la candidatura?':'Togliere '+chi+' dalla squadra?')+(cand.length?'':'\n\nLa candidatura resta.'))) return;
+  const r=await sb.from('tp_assegnazioni').delete().in('id',ass.map(a=>a.id)).select('id');
+  if(errore(r.error) || nonCancellato(r)) return;
+  if(cand.length){
+    const k=await sb.from('tp_candidature').delete().in('id',cand.map(x=>x.id)).select('id');
+    if(errore(k.error) || nonCancellato(k)) return;
+  }
+  chiudiDialog();
+  toast(chi+(cand.length?' tolto dalla squadra e dai candidati.':' tolto dalla squadra.'));
+  const g=document.querySelector('.griglia'), sx=g?g.scrollLeft:0, y=window.scrollY;
+  await ricarica();
+  const g2=document.querySelector('.griglia'); if(g2) g2.scrollLeft=sx; window.scrollTo(0,y);
 }
 function filtroCand(v){ S.filtroRighe=v; vistaDisp(); }
 function togliCollabSel(id){ if(S.collabSel){ S.collabSel.delete(id); if(!S.collabSel.size) S.collabSel=null; } vistaDisp(); }
@@ -2801,7 +2866,8 @@ async function assegnaGC(tid,cid,ruolo){
 async function togliSquadraGC(aid){
   const a=S.ass.find(x=>x.id===aid); const t=a&&S.turni.find(x=>x.id===a.turno_id); const c=a&&collabById(a.collaboratore_id);
   if(t && t.pubblicato && !confirm('La squadra è già pubblicata: '+(c?c.nome:'questa persona')+' vede di essere in turno. Toglierlo dalla squadra? (La candidatura resta.)')) return;
-  if(errore((await sb.from('tp_assegnazioni').delete().eq('id',aid)).error)) return;
+  const r=await sb.from('tp_assegnazioni').delete().eq('id',aid).select('id');
+  if(errore(r.error) || nonCancellato(r)) return;
   await aggiornaDopo();
 }
 async function ritiraCandGC(cid,tid){
@@ -2827,9 +2893,9 @@ async function toggleCand(cid,tid){
   const c=S.cand.find(x=>x.collaboratore_id===cid&&x.turno_id===tid);
   if(c && c.virtuale){ toast((collabById(cid)||{nome:'Questa persona'}).nome+' è disponibile tutto il giorno: per toglierla, togli la candidatura dal turno di tutto il giorno.',true); return; }
   if(c && !confermaTogliCand(cid,tid)) return;
-  const r = c ? await sb.from('tp_candidature').delete().eq('id',c.id)
+  const r = c ? await sb.from('tp_candidature').delete().eq('id',c.id).select('id')
               : await sb.from('tp_candidature').insert({collaboratore_id:cid,turno_id:tid}).select().single();
-  if(errore(r.error)) return;
+  if(errore(r.error) || (c && nonCancellato(r))) return;
   S.cand = estendiCand(c ? S.cand.filter(x=>x!==c) : [...S.cand, r.data]);
   if(S.tab!=='disponibilita'){ disegna(); return; }   // da Eventi: ridisegna la pagina e il dettaglio del turno
   const sx=document.querySelector('.griglia')?.scrollLeft; vistaDisp(); const g=document.querySelector('.griglia'); if(g) g.scrollLeft=sx||0;
