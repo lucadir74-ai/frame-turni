@@ -2606,8 +2606,14 @@ async function whatsappCand(){
 }
 async function condividiCandPronte(){ const p=S.candImgPronte; if(!p) return; try{ await navigator.share(p); }catch(e){ if(e.name!=='AbortError') toast('Condivisione non riuscita.',true); } }
 // stampa il mese in orizzontale, in due fogli (vedi @media print): si nasconde tutto tranne le tabelle
-function stampaCand(){ document.body.classList.add('stampa-cand'); window.print(); }
-window.addEventListener('afterprint', ()=>document.body.classList.remove('stampa-cand'));
+// la classe agisce solo in @media print, quindi lasciarla a schermo non cambia nulla. Non la si toglie su 'afterprint':
+// su Chrome Android window.print() non aspetta la stampa e 'afterprint' arriva subito, prima che il telefono
+// prepari l'anteprima, che così usciva con tutta la pagina. La si toglie al primo tocco dopo la stampa.
+function stampaCand(){
+  document.body.classList.add('stampa-cand');
+  window.print();
+  setTimeout(()=>document.addEventListener('pointerdown', ()=>document.body.classList.remove('stampa-cand'), {once:true, capture:true}), 500);
+}
 // schermo intero: solo la tabella; sul telefono prova anche a girare lo schermo in orizzontale
 async function schermoCand(on){
   S.tabFull=on; document.body.classList.toggle('tab-full',on);
