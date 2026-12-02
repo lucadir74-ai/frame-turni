@@ -237,6 +237,17 @@ body.tab-full .griglia.schermo thead th.nome{z-index:3}
 .ir-mod{margin-left:auto;font-size:.85rem;font-weight:600;color:var(--water);white-space:nowrap}
 .ir-sp{display:grid;grid-template-columns:1fr 8em auto;gap:8px;align-items:end;margin-bottom:6px}
 .ir-sp input{min-width:0}
+/* uscite in contanti o con banca */
+#dlg .uw{display:flex;flex-direction:column;gap:2px;position:relative;min-width:0}
+#dlg .met{align-self:flex-end;border:0;background:none;padding:0 2px;font:600 .78rem var(--fc);color:var(--ok);cursor:pointer;white-space:nowrap}
+#dlg .met.banca{color:#1E6FD9}
+#metPop{position:absolute;z-index:30;top:calc(100% - 18px);right:0;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:10px;width:230px}
+#metPop p{margin:0 0 8px;font-size:.85rem;font-weight:600;color:var(--muted)}
+#metPop div{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#metPop button{border:2px solid var(--line);background:#fff;border-radius:10px;padding:9px 4px;font-weight:600;cursor:pointer}
+#metPop button[aria-pressed=true].contanti{border-color:var(--ok);background:#E7F3EC;color:var(--ok)}
+#metPop button[aria-pressed=true].banca{border-color:#1E6FD9;background:#E6F0FC;color:#1E6FD9}
+.mb{color:#1E6FD9}
 .ir-calc{background:var(--tile);border-radius:8px;padding:8px 12px;margin-top:8px;font-variant-numeric:tabular-nums}
 .ir-calc div{display:flex;justify-content:space-between}
 .imp{display:inline-flex;gap:2px;vertical-align:middle}
@@ -2127,12 +2138,18 @@ function righeIncassi(){
     const sq=ass.filter(a=>a.turno_id===t.id).map(a=>({a, c:collabById(a.collaboratore_id), k:comp.find(x=>x.assegnazione_id===a.id)}))
       .sort((x,y)=>(y.a.ruolo||'').localeCompare(x.a.ruolo||'')||(x.c?.nome||'').localeCompare(y.c?.nome||''));
     const cash=N(i?.cash), pos=N(i?.pos), perc=N(i?.percentuale_piscina), spese=sp.reduce((s,x)=>s+N(x.importo),0), compensi=sq.reduce((s,x)=>s+N(x.k?.importo),0);
+    // uscite pagate con banca (sql-incassi-contanti-banca.sql): senza la colonna valgono tutte come contanti
+    const B=m=>m==='banca';
+    const usB=(B(i?.perc_metodo)?perc:0) + sp.filter(x=>B(x.metodo)).reduce((s,x)=>s+N(x.importo),0) + sq.filter(x=>B(x.k?.metodo)).reduce((s,x)=>s+N(x.k?.importo),0);
+    const usC=perc+spese+compensi-usB;
     const inviato=!!(i || sp.length);
     return { t, p:piscinaById(t.piscina_id)||{nome:'?'}, e:(S.irepEv||[]).find(e=>e.id===t.evento_id)||null, sq, sp, i, inviato, quando:i?.inviato_il||i?.aggiornato_il, da:i?.inviato_da?collabById(i.inviato_da):null,
-      cash, pos, perc, spese, compensi, resta:cash-perc-spese-compensi, margine:cash+pos-perc-spese-compensi };
+      cash, pos, perc, spese, compensi, usC, usB, resta:cash-usC, margine:cash+pos-usC-usB };
   }).filter(r=>r.sq.length || r.inviato);
 }
-function sommaInc(rr){ return rr.reduce((s,r)=>{ ['cash','pos','perc','spese','compensi','resta','margine'].forEach(k=>s[k]+=r[k]); return s; },{cash:0,pos:0,perc:0,spese:0,compensi:0,resta:0,margine:0}); }
+function sommaInc(rr){ const K=['cash','pos','perc','spese','compensi','usC','usB','resta','margine']; return rr.reduce((s,r)=>{ K.forEach(k=>s[k]+=r[k]); return s; }, Object.fromEntries(K.map(k=>[k,0]))); }
+// "🏦" accanto a un'uscita pagata con banca
+function bk(m){ return m==='banca' ? ' <span class="mb" title="pagato con banca">🏦</span>' : ''; }
 function perCollabInc(rr){
   const per={};
   rr.forEach(r=>r.sq.forEach(({a,c,k})=>{ const id=a.collaboratore_id;
@@ -2159,6 +2176,8 @@ function disegnaIncassiRep(){
     <div><span>% sedi</span><b>${eur(tot.perc)}</b></div>
     <div><span>Spese</span><b>${eur(tot.spese)}</b></div>
     <div><span>Compensi</span><b>${eur(tot.compensi)}</b></div>
+    <div><span>💶 Uscite in contanti</span><b>${eur(tot.usC)}</b></div>
+    <div><span>🏦 Uscite con banca</span><b class="mb">${eur(tot.usB)}</b></div>
     <div class="forte"><span>Contanti che restano</span><b>${eur(tot.resta)}</b></div>
     <div class="forte"><span>Margine con POS</span><b>${eur(tot.margine)}</b></div></div>`;
   if(mancano.length) h+=`<div class="attese"><b>Report non ancora inviati (${mancano.length})</b><ul class="avvisi" style="color:var(--ink)">${mancano.map(r=>`<li>${esc(titoloRep(r))}, ${nomeGiorno(r.t.data)} ${hm(r.t.ora_inizio)}–${hm(r.t.ora_fine)} · ${esc(r.sq.filter(x=>x.a.ruolo==='S').map(x=>x.c?.nome||'?').join(', ')||'nessuno stampatore')}</li>`).join('')}</ul></div>`;
@@ -2172,40 +2191,72 @@ function disegnaIncassiRep(){
         <div class="t-head"><b>${esc(titoloRep(r))}</b><span class="t-ora">${hm(r.t.ora_inizio)}–${hm(r.t.ora_fine)}</span>
           <span class="stato ${r.inviato?'st-ok':'st-no'}">${r.inviato?(r.i?.inviato_il?'✓ Inviato':'✓ Inserito dagli organizzatori')+(r.quando?' '+quandoInc(r.quando):'')+(r.da?' da '+esc(r.da.nome):''):r.t.data<=oggi()?'Da inviare':'Turno non ancora fatto'}</span><span class="ir-mod">✎ Modifica</span></div>
         ${r.inviato?`<div class="ir-num">
-          <div><span>Contanti</span><br>${eur(r.cash)}</div><div><span>POS</span><br>${eur(r.pos)}</div><div><span>% sede</span><br>${eur(r.perc)}</div>
-          <div><span>Spese</span><br>${eur(r.spese)}</div><div><span>Compensi</span><br>${eur(r.compensi)}</div><div><span>Restano (contanti)</span><br><b>${eur(r.resta)}</b></div></div>
-          ${r.sp.length?`<div class="note" style="color:var(--ink)"><b>Spese:</b> ${r.sp.map(x=>esc(x.descrizione)+' '+eur(x.importo)).join(', ')}</div>`:''}`:''}
-        <div class="ir-comp"><b>Squadra:</b> ${r.sq.map(({a,c,k})=>`${esc(c?.nome||'?')} <span class="tag">${a.ruolo==='F'?'foto':'stampa'}</span>${k?.importo!=null?' '+eur(k.importo):''}${k?.nota?' <span class="note">('+esc(k.nota)+')</span>':''}`).join(' · ')||'—'}</div>
+          <div><span>Contanti</span><br>${eur(r.cash)}</div><div><span>POS</span><br>${eur(r.pos)}</div><div><span>% sede</span><br>${eur(r.perc)}${bk(r.i?.perc_metodo)}</div>
+          <div><span>Spese</span><br>${eur(r.spese)}</div><div><span>Compensi</span><br>${eur(r.compensi)}</div>
+          <div><span>💶 Uscite contanti</span><br>${eur(r.usC)}</div><div><span>🏦 Uscite banca</span><br><span class="mb">${eur(r.usB)}</span></div><div><span>Restano (contanti)</span><br><b>${eur(r.resta)}</b></div></div>
+          ${r.sp.length?`<div class="note" style="color:var(--ink)"><b>Spese:</b> ${r.sp.map(x=>esc(x.descrizione)+' '+eur(x.importo)+bk(x.metodo)).join(', ')}</div>`:''}`:''}
+        <div class="ir-comp"><b>Squadra:</b> ${r.sq.map(({a,c,k})=>`${esc(c?.nome||'?')} <span class="tag">${a.ruolo==='F'?'foto':'stampa'}</span>${k?.importo!=null?' '+eur(k.importo)+bk(k.metodo):''}${k?.nota?' <span class="note">('+esc(k.nota)+')</span>':''}`).join(' · ')||'—'}</div>
       </div>`;
     });
   });
   const ps=perSedeInc(rr), pc=perCollabInc(rr);
-  h+=`<h3 class="ir-h">Per evento</h3><div class="griglia"><table class="riep"><thead><tr><th>Evento</th><th>Turni</th><th>Inviati</th><th>Contanti</th><th>POS</th><th>% sede</th><th>Spese</th><th>Compensi</th><th>Restano</th></tr></thead><tbody>
-    ${ps.map(v=>`<tr><td>${esc(v.nome)}</td><td>${v.turni}</td><td>${v.inviati}</td><td>${eur(v.cash)}</td><td>${eur(v.pos)}</td><td>${eur(v.perc)}</td><td>${eur(v.spese)}</td><td>${eur(v.compensi)}</td><td>${eur(v.resta)}</td></tr>`).join('')}
-    </tbody><tfoot><tr><td>Totale</td><td>${rr.length}</td><td>${inviati.length}</td><td>${eur(tot.cash)}</td><td>${eur(tot.pos)}</td><td>${eur(tot.perc)}</td><td>${eur(tot.spese)}</td><td>${eur(tot.compensi)}</td><td>${eur(tot.resta)}</td></tr></tfoot></table></div>
+  h+=`<h3 class="ir-h">Per evento</h3><div class="griglia"><table class="riep"><thead><tr><th>Evento</th><th>Turni</th><th>Inviati</th><th>Contanti</th><th>POS</th><th>% sede</th><th>Spese</th><th>Compensi</th><th>Uscite contanti</th><th>Uscite banca</th><th>Restano</th></tr></thead><tbody>
+    ${ps.map(v=>`<tr><td>${esc(v.nome)}</td><td>${v.turni}</td><td>${v.inviati}</td><td>${eur(v.cash)}</td><td>${eur(v.pos)}</td><td>${eur(v.perc)}</td><td>${eur(v.spese)}</td><td>${eur(v.compensi)}</td><td>${eur(v.usC)}</td><td class="mb">${eur(v.usB)}</td><td>${eur(v.resta)}</td></tr>`).join('')}
+    </tbody><tfoot><tr><td>Totale</td><td>${rr.length}</td><td>${inviati.length}</td><td>${eur(tot.cash)}</td><td>${eur(tot.pos)}</td><td>${eur(tot.perc)}</td><td>${eur(tot.spese)}</td><td>${eur(tot.compensi)}</td><td>${eur(tot.usC)}</td><td class="mb">${eur(tot.usB)}</td><td>${eur(tot.resta)}</td></tr></tfoot></table></div>
   <h3 class="ir-h">Per collaboratore</h3><div class="griglia"><table class="riep"><thead><tr><th>Collaboratore</th><th>Turni</th><th>Compensi</th><th>Note</th></tr></thead><tbody>
     ${pc.map(v=>`<tr><td>${esc(v.nome)}</td><td>${v.turni}</td><td>${eur(v.imp)}</td><td style="text-align:left;white-space:normal">${esc(v.note.join(' · '))}</td></tr>`).join('')}
     </tbody><tfoot><tr><td>Totale</td><td></td><td>${eur(pc.reduce((s,v)=>s+v.imp,0))}</td><td></td></tr></tfoot></table></div>
-  <p class="note">Contanti che restano = contanti − % sede − spese − compensi. Il POS arriva sul conto e non entra in quel conto; il margine con POS lo comprende. I turni annullati non contano. Lo vedono solo gli organizzatori.</p>`;
+  <p class="note">Contanti che restano = contanti − uscite pagate in contanti (% sede, spese e compensi segnati 💶). Le uscite pagate con banca (🏦) non toccano i contanti. Il POS arriva sul conto e non entra in quel conto; il margine con POS comprende tutto. I turni annullati non contano. Lo vedono solo gli organizzatori.</p>`;
   out.innerHTML=h;
 }
 // ---- modifica di un turno dal report (solo organizzatori): incasso, % sede, spese e compensi ----
 function numOrg(v){ v=String(v??'').trim().replace(/\s|€/g,''); if(!v) return null; if(v.includes(',')) v=v.replace(/\./g,'').replace(',','.'); const n=Number(v); return isNaN(n)?NaN:Math.round(n*100)/100; }
 function mostraOrg(n){ return n==null ? '' : String(n).replace('.',','); }
-function rigaSpesaOrg(d,v){
+// ---- contanti o banca: toccando la casella di un'uscita si apre una finestrella; sotto la casella resta scritto cosa si è scelto ----
+const METO={ contanti:'💶 contanti', banca:'🏦 banca' };
+function metodoOrg(inp){ return inp && inp.dataset.metodo==='banca' ? 'banca' : 'contanti'; }
+function campoUscOrg(nome, cls, val, metodo){
+  const m = metodo==='banca' ? 'banca' : 'contanti';
+  return `<span class="uw"><input name="${nome}" class="usc ${cls||''}" inputmode="decimal" placeholder="0,00" value="${esc(val||'')}" data-metodo="${m}">`
+    + `<button type="button" class="met ${m}" onclick="this.previousElementSibling.focus()" title="Cambia contanti / banca">${METO[m]}</button></span>`;
+}
+// la finestrella sta attaccata sotto la casella (dentro la stessa riga), così scorre insieme al modulo
+function popMetodoOrg(inp){
+  let p=document.getElementById('metPop');
+  if(!p){ p=document.createElement('div'); p.id='metPop'; }
+  if(p.parentNode!==inp.parentNode) inp.parentNode.appendChild(p);
+  p._inp=inp; const m=metodoOrg(inp);
+  p.innerHTML=`<p>Pagato in contanti o con banca?</p><div>`+['contanti','banca'].map(k=>`<button type="button" class="${k}" aria-pressed="${m===k}" onpointerdown="event.preventDefault()" onclick="scegliMetodoOrg('${k}')">${METO[k]}</button>`).join('')+'</div>';
+  p.style.display='block';
+}
+function chiudiPopMetodoOrg(){ const p=document.getElementById('metPop'); if(p) p.style.display='none'; }
+function scegliMetodoOrg(k){
+  const p=document.getElementById('metPop'), inp=p&&p._inp; if(!inp) return;
+  inp.dataset.metodo=k; const b=inp.nextElementSibling; if(b){ b.className='met '+k; b.textContent=METO[k]; }
+  chiudiPopMetodoOrg(); calcIncOrg();
+  p._salta=true; inp.focus({preventScroll:true}); p._salta=false;
+}
+document.addEventListener('focusin', e=>{
+  const p=document.getElementById('metPop');
+  if(e.target.classList?.contains('usc') && e.target.closest('#dlg')){ if(!(p && p._salta)) popMetodoOrg(e.target); }
+  else if(p && !p.contains(e.target)) chiudiPopMetodoOrg();
+});
+document.addEventListener('pointerdown', e=>{ const p=document.getElementById('metPop'); if(p && p.style.display==='block' && !p.contains(e.target) && !e.target.classList?.contains('usc') && !e.target.classList?.contains('met')) chiudiPopMetodoOrg(); });
+document.getElementById('dlg').addEventListener('close', chiudiPopMetodoOrg);
+function rigaSpesaOrg(d,v,metodo){
   return `<div class="ir-sp"><label class="campo" style="margin:0"><span>Descrizione</span><input class="sd" value="${esc(d||'')}" placeholder="es. bar" maxlength="120"></label>
-    <label class="campo" style="margin:0"><span>Importo</span><input class="si" inputmode="decimal" value="${esc(v||'')}" placeholder="0,00"></label>
-    <button type="button" class="btn pic del" aria-label="Togli spesa" onclick="this.parentNode.remove();calcIncOrg()">×</button></div>`;
+    <label class="campo" style="margin:0"><span>Importo</span>${campoUscOrg('', 'si', v, metodo)}</label>
+    <button type="button" class="btn pic del" aria-label="Togli spesa" onclick="this.parentNode.remove();chiudiPopMetodoOrg();calcIncOrg()">×</button></div>`;
 }
 function aggiungiSpesaOrg(){ document.getElementById('spOrg').insertAdjacentHTML('beforeend', rigaSpesaOrg()); calcIncOrg(); }
 function calcIncOrg(){
   const f=document.getElementById('df'); if(!f) return; const z=x=>{ const n=numOrg(x); return n==null||isNaN(n)?0:n; };
-  const cash=z(f.cash.value), pos=z(f.pos.value), perc=z(f.perc.value);
-  const spese=[...f.querySelectorAll('#spOrg .si')].reduce((s,e)=>s+z(e.value),0);
-  const comp=[...f.querySelectorAll('.ci')].reduce((s,e)=>s+z(e.value),0);
+  const cash=z(f.cash.value), pos=z(f.pos.value);
+  const usc=[...f.querySelectorAll('.usc')];
+  const inC=usc.filter(e=>metodoOrg(e)==='contanti').reduce((s,e)=>s+z(e.value),0), inB=usc.filter(e=>metodoOrg(e)==='banca').reduce((s,e)=>s+z(e.value),0);
   const o=document.getElementById('calcOrg'); if(!o) return;
-  o.innerHTML=`<div><span>Totale incasso</span><b>${eur(cash+pos)}</b></div><div><span>Uscite (% sede + spese + compensi)</span><span>${eur(perc+spese+comp)}</span></div>
-    <div><span>Contanti che restano</span><b>${eur(cash-perc-spese-comp)}</b></div><div><span>Margine con POS</span><span>${eur(cash+pos-perc-spese-comp)}</span></div>`;
+  o.innerHTML=`<div><span>Totale incasso</span><b>${eur(cash+pos)}</b></div><div><span>Uscite in contanti</span><span>${eur(inC)}</span></div><div><span>Uscite con banca</span><span class="mb">${eur(inB)}</span></div>
+    <div><span>Contanti che restano</span><b>${eur(cash-inC)}</b></div><div><span>Margine con POS</span><span>${eur(cash+pos-inC-inB)}</span></div>`;
 }
 function formIncassiOrg(id){
   const r=righeIncassi().find(x=>x.t.id===id); if(!r) return;
@@ -2214,13 +2265,13 @@ function formIncassiOrg(id){
     <p style="margin:0 0 12px;text-transform:capitalize">${nomeGiorno(r.t.data)}, ${hm(r.t.ora_inizio)}–${hm(r.t.ora_fine)}${r.inviato&&r.da?' · <span style="text-transform:none">inviato da '+esc(r.da.nome)+'</span>':''}</p>
     <div class="due"><label class="campo"><span>Contanti</span><input name="cash" inputmode="decimal" placeholder="0,00" value="${mostraOrg(i.cash)}"></label>
       <label class="campo"><span>POS</span><input name="pos" inputmode="decimal" placeholder="0,00" value="${mostraOrg(i.pos)}"></label></div>
-    <label class="campo"><span>% sede</span><input name="perc" inputmode="decimal" placeholder="0,00" value="${mostraOrg(i.percentuale_piscina)}"></label>
+    <label class="campo"><span>% sede</span>${campoUscOrg('perc', '', mostraOrg(i.percentuale_piscina), i.perc_metodo)}</label>
     <h4 style="margin:14px 0 6px">Spese</h4>
-    <div id="spOrg">${r.sp.map(x=>rigaSpesaOrg(x.descrizione, mostraOrg(x.importo))).join('')}</div>
+    <div id="spOrg">${r.sp.map(x=>rigaSpesaOrg(x.descrizione, mostraOrg(x.importo), x.metodo)).join('')}</div>
     <button type="button" class="btn pic" onclick="aggiungiSpesaOrg()">+ Aggiungi spesa</button>
     <h4 style="margin:16px 0 6px">Compensi</h4>
     ${r.sq.map(({a,c,k})=>`<div class="due" style="align-items:end">
-      <label class="campo"><span>${esc(c?.nome||'?')} (${a.ruolo==='F'?'foto':'stampa'})</span><input class="ci" name="imp_${a.id}" inputmode="decimal" placeholder="0,00" value="${mostraOrg(k?.importo)}"></label>
+      <label class="campo"><span>${esc(c?.nome||'?')} (${a.ruolo==='F'?'foto':'stampa'})</span>${campoUscOrg('imp_'+a.id, 'ci', mostraOrg(k?.importo), k?.metodo)}</label>
       <label class="campo"><span>Nota</span><input name="nota_${a.id}" placeholder="es. macchina, trasferta" maxlength="200" value="${esc(k?.nota||'')}"></label></div>`).join('')||'<p class="note">Nessuno in squadra.</p>'}
     <div class="ir-calc" id="calcOrg"></div>`,
   async f=>{
@@ -2232,20 +2283,20 @@ function formIncassiOrg(id){
       if(!d && v==null) continue;
       if(!d){ toast('Scrivi la descrizione della spesa.',true); return false; }
       if(v==null||Number.isNaN(v)||v<0){ toast('Controlla l\'importo della spesa "'+d+'".',true); return false; }
-      spese.push({turno_id:id, descrizione:d.slice(0,120), importo:v});
+      spese.push({turno_id:id, descrizione:d.slice(0,120), importo:v, metodo:metodoOrg(el.querySelector('.si'))});
     }
     const daSalvare=[], daTogliere=[];
     for(const {a} of r.sq){
       const v=numOrg(f['imp_'+a.id].value), nota=f['nota_'+a.id].value.trim()||null;
       if(Number.isNaN(v)||(v!=null&&v<0)){ toast('Controlla i compensi.',true); return false; }
-      if(v==null && !nota) daTogliere.push(a.id); else daSalvare.push({assegnazione_id:a.id, importo:v, nota, aggiornato_il:new Date().toISOString()});
+      if(v==null && !nota) daTogliere.push(a.id); else daSalvare.push({assegnazione_id:a.id, importo:v, nota, metodo:metodoOrg(f['imp_'+a.id]), aggiornato_il:new Date().toISOString()});
     }
     // incasso: si aggiorna la riga del turno, se non c'è si crea (l'invio del ragazzo resta segnato com'era)
-    const ora=new Date().toISOString();
+    const ora=new Date().toISOString(), perc_metodo=metodoOrg(f.perc);
     const vuoto = cash==null && pos==null && perc==null;
-    const up=await sb.from('tp_incassi').update({cash, pos, percentuale_piscina:perc, aggiornato_il:ora}).eq('turno_id',id).select('turno_id');
+    const up=await sb.from('tp_incassi').update({cash, pos, percentuale_piscina:perc, perc_metodo, aggiornato_il:ora}).eq('turno_id',id).select('turno_id');
     if(errore(up.error)) return false;
-    if(!up.data.length && !vuoto){ if(errore((await sb.from('tp_incassi').insert({turno_id:id, cash, pos, percentuale_piscina:perc, aggiornato_il:ora})).error)) return false; }
+    if(!up.data.length && !vuoto){ if(errore((await sb.from('tp_incassi').insert({turno_id:id, cash, pos, percentuale_piscina:perc, perc_metodo, aggiornato_il:ora})).error)) return false; }
     // spese: si riscrivono tutte quelle del turno
     if(errore((await sb.from('tp_spese').delete().eq('turno_id',id)).error)) return false;
     if(spese.length && errore((await sb.from('tp_spese').insert(spese)).error)) return false;
@@ -2263,13 +2314,14 @@ function pdfIncassiRep(){
   const fmtD=d=>{ const [y,m,g]=d.split('-').map(Number); return new Date(y,m-1,g).toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short',year:'numeric'}); };
   const evSel=(S.irepEv||[]).find(e=>e.id===R.ev);
   const sede=evSel?nomeEvRep(evSel):R.ev==='piscine'?'Solo piscine':'Tutti gli eventi';
+  const bkT=m=>m==='banca'?' <span class="b">(banca)</span>':'';
   const giorni=[...new Set(rr.map(r=>r.t.data))].map(d=>{
     const g=rr.filter(r=>r.t.data===d).sort((a,b)=>titoloRep(a).localeCompare(titoloRep(b))||hm(a.t.ora_inizio).localeCompare(hm(b.t.ora_inizio))), gt=sommaInc(g);
-    return `<section><h3>${esc(fmtD(d))}</h3><table><thead><tr><th>Evento</th><th>Orario</th><th>Squadra e compensi</th><th>Contanti</th><th>POS</th><th>% sede</th><th>Spese</th><th>Restano</th></tr></thead><tbody>
+    return `<section><h3>${esc(fmtD(d))}</h3><table><thead><tr><th>Evento</th><th>Orario</th><th>Squadra e compensi</th><th>Contanti</th><th>POS</th><th>% sede</th><th>Spese</th><th>Uscite contanti</th><th>Uscite banca</th><th>Restano</th></tr></thead><tbody>
       ${g.map(r=>`<tr><td>${esc(titoloRep(r))}${r.inviato?'':'<br><span class="r">da inviare</span>'}</td><td>${hm(r.t.ora_inizio)}–${hm(r.t.ora_fine)}</td>
-        <td class="sx">${r.sq.map(({a,c,k})=>esc(c?.nome||'?')+' ('+(a.ruolo==='F'?'F':'S')+')'+(k?.importo!=null?' '+eur(k.importo):'')+(k?.nota?' – '+esc(k.nota):'')).join('<br>')}${r.sp.length?'<br><span class="g">Spese: '+r.sp.map(x=>esc(x.descrizione)+' '+eur(x.importo)).join(', ')+'</span>':''}</td>
-        <td>${eur(r.cash)}</td><td>${eur(r.pos)}</td><td>${eur(r.perc)}</td><td>${eur(r.spese)}</td><td><b>${eur(r.resta)}</b></td></tr>`).join('')}
-      </tbody><tfoot><tr><td colspan="3">Totale giorno (compensi ${eur(gt.compensi)})</td><td>${eur(gt.cash)}</td><td>${eur(gt.pos)}</td><td>${eur(gt.perc)}</td><td>${eur(gt.spese)}</td><td>${eur(gt.resta)}</td></tr></tfoot></table></section>`; }).join('');
+        <td class="sx">${r.sq.map(({a,c,k})=>esc(c?.nome||'?')+' ('+(a.ruolo==='F'?'F':'S')+')'+(k?.importo!=null?' '+eur(k.importo)+bkT(k.metodo):'')+(k?.nota?' – '+esc(k.nota):'')).join('<br>')}${r.sp.length?'<br><span class="g">Spese: '+r.sp.map(x=>esc(x.descrizione)+' '+eur(x.importo)+bkT(x.metodo)).join(', ')+'</span>':''}</td>
+        <td>${eur(r.cash)}</td><td>${eur(r.pos)}</td><td>${eur(r.perc)}${bkT(r.i?.perc_metodo)}</td><td>${eur(r.spese)}</td><td>${eur(r.usC)}</td><td>${eur(r.usB)}</td><td><b>${eur(r.resta)}</b></td></tr>`).join('')}
+      </tbody><tfoot><tr><td colspan="3">Totale giorno (compensi ${eur(gt.compensi)})</td><td>${eur(gt.cash)}</td><td>${eur(gt.pos)}</td><td>${eur(gt.perc)}</td><td>${eur(gt.spese)}</td><td>${eur(gt.usC)}</td><td>${eur(gt.usB)}</td><td>${eur(gt.resta)}</td></tr></tfoot></table></section>`; }).join('');
   const html=`<!doctype html><html lang="it"><head><meta charset="utf-8"><title>Report incassi ${esc(R.da)} – ${esc(R.a)}</title>
 <style>
 @page{size:A4;margin:12mm}
@@ -2278,7 +2330,7 @@ h1{font-size:18pt;margin:0 0 2px} .sub{color:#6B6C70;margin:0 0 12px} .bar{heigh
 h2{font-size:13pt;margin:18px 0 6px} h3{font-size:11pt;margin:14px 0 4px;text-transform:capitalize}
 table{width:100%;border-collapse:collapse;font-size:9pt} th,td{border-bottom:1px solid #E1E1E4;padding:4px 5px;text-align:right;vertical-align:top}
 th:first-child,td:first-child,td.sx,th:nth-child(3){text-align:left} th{background:#F4F4F5;font-weight:600} tfoot td{font-weight:700;border-top:2px solid #111}
-section{break-inside:avoid} .g{color:#6B6C70} .r{color:#C8333A} .note{color:#6B6C70;font-size:8.5pt;margin-top:8px}
+section{break-inside:avoid} .g{color:#6B6C70} .r{color:#C8333A} .b{color:#1E6FD9;font-weight:600} .note{color:#6B6C70;font-size:8.5pt;margin-top:8px}
 .tot td:first-child{font-weight:600}
 @media screen{body{max-width:900px;margin:20px auto;padding:0 16px}}
 </style></head><body>
@@ -2286,15 +2338,16 @@ section{break-inside:avoid} .g{color:#6B6C70} .r{color:#C8333A} .note{color:#6B6
 <table class="tot"><tbody>
 <tr><td>Contanti</td><td>${eur(tot.cash)}</td><td>POS</td><td>${eur(tot.pos)}</td><td>Totale incasso</td><td>${eur(tot.cash+tot.pos)}</td></tr>
 <tr><td>% sedi</td><td>${eur(tot.perc)}</td><td>Spese</td><td>${eur(tot.spese)}</td><td>Compensi</td><td>${eur(tot.compensi)}</td></tr>
+<tr><td>Uscite in contanti</td><td>${eur(tot.usC)}</td><td>Uscite con banca</td><td>${eur(tot.usB)}</td><td></td><td></td></tr>
 <tr><td>Contanti che restano</td><td><b>${eur(tot.resta)}</b></td><td>Margine con POS</td><td><b>${eur(tot.margine)}</b></td><td></td><td></td></tr></tbody></table>
 <h2>Per giorno</h2>${giorni}
-<h2>Per evento</h2><table><thead><tr><th>Evento</th><th>Turni</th><th>Inviati</th><th>Contanti</th><th>POS</th><th>% sede</th><th>Spese</th><th>Compensi</th><th>Restano</th></tr></thead><tbody>
-${ps.map(v=>`<tr><td>${esc(v.nome)}</td><td>${v.turni}</td><td>${v.inviati}</td><td>${eur(v.cash)}</td><td>${eur(v.pos)}</td><td>${eur(v.perc)}</td><td>${eur(v.spese)}</td><td>${eur(v.compensi)}</td><td>${eur(v.resta)}</td></tr>`).join('')}
+<h2>Per evento</h2><table><thead><tr><th>Evento</th><th>Turni</th><th>Inviati</th><th>Contanti</th><th>POS</th><th>% sede</th><th>Spese</th><th>Compensi</th><th>Uscite contanti</th><th>Uscite banca</th><th>Restano</th></tr></thead><tbody>
+${ps.map(v=>`<tr><td>${esc(v.nome)}</td><td>${v.turni}</td><td>${v.inviati}</td><td>${eur(v.cash)}</td><td>${eur(v.pos)}</td><td>${eur(v.perc)}</td><td>${eur(v.spese)}</td><td>${eur(v.compensi)}</td><td>${eur(v.usC)}</td><td>${eur(v.usB)}</td><td>${eur(v.resta)}</td></tr>`).join('')}
 </tbody></table>
 <h2>Per collaboratore</h2><table><thead><tr><th>Collaboratore</th><th>Turni</th><th>Compensi</th><th style="text-align:left">Note</th></tr></thead><tbody>
 ${pc.map(v=>`<tr><td>${esc(v.nome)}</td><td>${v.turni}</td><td>${eur(v.imp)}</td><td class="sx">${esc(v.note.join(' · '))}</td></tr>`).join('')}
 </tbody><tfoot><tr><td>Totale</td><td></td><td>${eur(pc.reduce((s,v)=>s+v.imp,0))}</td><td></td></tr></tfoot></table>
-<p class="note">Contanti che restano = contanti − % sede − spese − compensi. Il POS arriva sul conto. I turni annullati non contano. Frame About You · creato il ${esc(new Date().toLocaleDateString('it-IT'))}</p>
+<p class="note">Contanti che restano = contanti − uscite pagate in contanti. Le uscite segnate (banca) non toccano i contanti. Il POS arriva sul conto. I turni annullati non contano. Frame About You · creato il ${esc(new Date().toLocaleDateString('it-IT'))}</p>
 <script>window.onload=()=>setTimeout(()=>window.print(),300)<\/script></body></html>`;
   const w=window.open('','_blank');
   if(!w){ toast('Il browser ha bloccato la finestra: consenti i popup per questo sito.',true); return; }
@@ -2314,15 +2367,16 @@ function rigaIncassi(t){
   if(!i && !sp.length) h+='<div class="note">Incassi non ancora inseriti</div>';
   else{
     const tot=sp.reduce((a,x)=>a+Number(x.importo||0),0);
-    const parti=['Contanti '+eur(i?.cash),'POS '+eur(i?.pos),'% sede '+eur(i?.percentuale_piscina)];
-    if(sp.length) parti.push('Spese '+eur(tot)+' ('+sp.map(x=>esc(x.descrizione)).join(', ')+')');
+    const parti=['Contanti '+eur(i?.cash),'POS '+eur(i?.pos),'% sede '+eur(i?.percentuale_piscina)+bk(i?.perc_metodo)];
+    if(sp.length) parti.push('Spese '+eur(tot)+' ('+sp.map(x=>esc(x.descrizione)+bk(x.metodo)).join(', ')+')');
     h+='<div class="note" style="color:var(--ink)"><b>Incassi:</b> '+parti.join(', ')+'</div>';
   }
-  if(comp.length) h+='<div class="note" style="color:var(--ink)"><b>Compensi:</b> '+comp.map(x=>esc(x.c?.nome||'?')+' '+(x.k.importo!=null?eur(x.k.importo):'—')+(x.k.nota?' ('+esc(x.k.nota)+')':'')).join(', ')+'</div>';
+  if(comp.length) h+='<div class="note" style="color:var(--ink)"><b>Compensi:</b> '+comp.map(x=>esc(x.c?.nome||'?')+' '+(x.k.importo!=null?eur(x.k.importo)+bk(x.k.metodo):'—')+(x.k.nota?' ('+esc(x.k.nota)+')':'')).join(', ')+'</div>';
   if(i || sp.length || comp.length){
-    const cash=Number(i?.cash||0), pos=Number(i?.pos||0);
-    const usc=Number(i?.percentuale_piscina||0)+sp.reduce((a,x)=>a+Number(x.importo||0),0)+comp.reduce((a,x)=>a+Number(x.k.importo||0),0);
-    h+='<div class="note" style="color:var(--ink)"><b>Contanti che restano:</b> '+eur(cash-usc)+' <span style="color:var(--muted)">(contanti '+eur(cash)+' meno uscite '+eur(usc)+'). Margine con POS: '+eur(cash+pos-usc)+'</span></div>';
+    const cash=Number(i?.cash||0), pos=Number(i?.pos||0), B=m=>m==='banca';
+    const voci=[[Number(i?.percentuale_piscina||0), i?.perc_metodo], ...sp.map(x=>[Number(x.importo||0), x.metodo]), ...comp.map(x=>[Number(x.k.importo||0), x.k.metodo])];
+    const usc=voci.filter(v=>!B(v[1])).reduce((a,v)=>a+v[0],0), uscB=voci.filter(v=>B(v[1])).reduce((a,v)=>a+v[0],0);
+    h+='<div class="note" style="color:var(--ink)"><b>Contanti che restano:</b> '+eur(cash-usc)+' <span style="color:var(--muted)">(contanti '+eur(cash)+' meno uscite in contanti '+eur(usc)+(uscB?'; con banca '+eur(uscB):'')+'). Margine con POS: '+eur(cash+pos-usc-uscB)+'</span></div>';
   }
   return h;
 }
