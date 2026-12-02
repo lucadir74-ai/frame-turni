@@ -1468,14 +1468,42 @@ async function eliminaEvento(id){
   const r=await sb.from('tp_turni').select('id').eq('evento_id',id); if(errore(r.error)) return;
   const c=await contaLegati(r.data.map(x=>x.id)); if(!c){ toast('Non riesco a controllare le candidature, riprova.',true); return; }
   if(!confirm('Eliminare l\'evento “'+(e.nome||'')+'” ('+periodoEvento(e)+')?\n\nSi cancellano '+r.data.length+' turni'+(c.cand||c.ass?', '+c.cand+' candidature e '+c.ass+' persone in squadra':'')+', con incassi, spese e presenze collegate. Non si può annullare.')) return;
-  if(errore((await sb.from('tp_eventi').delete().eq('id',id)).error)) return;
+  // prima tutto quello che è legato ai turni dell'evento, poi i turni, poi l'evento:
+  // così non si blocca anche se nel database qualche collegamento non si cancella da solo
+  if(!await eliminaTurniDb(r.data.map(x=>x.id))) return;
+  const d=await sb.from('tp_eventi').delete().eq('id',id).select('id');
+  if(errore(d.error)) return;
+  if(!d.data || !d.data.length){ toast('Il database non ha cancellato l\'evento (permessi?). Scrivimi questo messaggio.',true); ricarica(); return; }
   toast('Evento eliminato.'); ricarica();
+}
+// cancella dei turni con tutto quello che è collegato. Restituisce false (e mostra l'errore) se qualcosa non va.
+async function eliminaTurniDb(ids){
+  const passo=async (tabella, colonna, lista)=>{
+    for(let i=0;i<lista.length;i+=100){
+      const r=await sb.from(tabella).delete().in(colonna, lista.slice(i,i+100));
+      // una tabella che in questo database non esiste non è un problema
+      if(r.error && !/does not exist|schema cache|Could not find/i.test(r.error.message||'')){ toast('Non riesco a cancellare ('+tabella+'): '+r.error.message,true); return false; }
+    }
+    return true;
+  };
+  if(!ids.length) return true;
+  const ass=[];
+  for(let i=0;i<ids.length;i+=100){ const a=await sb.from('tp_assegnazioni').select('id').in('turno_id',ids.slice(i,i+100)); if(errore(a.error)) return false; ass.push(...a.data.map(x=>x.id)); }
+  if(!await passo('tp_compensi','assegnazione_id',ass)) return false;
+  for(const t of ['tp_assegnazioni','tp_candidature','tp_spese','tp_incassi','tp_ritiri'])
+    if(!await passo(t,'turno_id',ids)) return false;
+  for(let i=0;i<ids.length;i+=100){
+    const r=await sb.from('tp_turni').delete().in('id',ids.slice(i,i+100)).select('id');
+    if(errore(r.error)) return false;
+    if(!r.data.length){ toast('Il database non ha cancellato i turni (permessi?). Scrivimi questo messaggio.',true); return false; }
+  }
+  return true;
 }
 
 async function eliminaTurno(id){
   const t=S.turni.find(x=>x.id===id); const p=piscinaById(t.piscina_id);
   if(!confirm('Eliminare il turno '+p.nome+' del '+nomeGiorno(t.data)+'? Si cancellano anche assegnazioni, incassi e spese collegate.')) return;
-  if(errore((await sb.from('tp_turni').delete().eq('id',id)).error)) return;
+  if(!await eliminaTurniDb([id])) { ricarica(); return; }
   toast('Turno eliminato.'); ricarica();
 }
 // pubblica i turni scelti da "filtro" e segna quando (serve per l'avviso "non ha risposto da 24 ore").
