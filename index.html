@@ -197,7 +197,8 @@ body.tab-full .griglia.schermo thead th.nome{z-index:3}
 .gct{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px}
 .gcl{margin:8px 0}
 .gcr{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 8px;padding:7px 8px;border-bottom:1px solid var(--line);border-radius:8px}
-.gcr.sq{background:#F1F8F3;margin:2px 0}
+.gcr{background:#fff}
+.gcr.sq{background:#F1F8F3;margin:2px 0;border-left:4px solid var(--ok);padding-left:8px}
 .gcr.fuori{opacity:.5}
 .gcr .stella{color:var(--water)}
 .gcn{flex:1 1 200px;min-width:0}
@@ -2978,7 +2979,7 @@ function giornoCand(d){
   apriDialog(nomeGiorno(d).replace(/^./,c=>c.toUpperCase()), `<div id="gc" data-d="${d}"></div>`, null, null, 'Chiudi giorno');
   renderGC();
 }
-// elenco di chi è in squadra (★, sfondo verde chiaro) e dei candidati, con i tasti Foto/Stampa e "Aggiungi candidato":
+// elenco di chi è in squadra (★, sfondo verde chiaro e bordo verde a sinistra; i soli candidati su bianco) e dei candidati, con i tasti Foto/Stampa e "Aggiungi candidato":
 // lo stesso nella finestra del giorno (Candidature) e nel dettaglio del turno (Eventi)
 function elencoPersone(t){
   const k=S.cand.filter(x=>x.turno_id===t.id), ass=S.ass.filter(a=>a.turno_id===t.id);
