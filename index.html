@@ -188,6 +188,12 @@ body.tab-full .griglia.schermo thead th.nome{z-index:3}
 .calo .cr .pub{color:var(--water)}
 .calo .cr .nm{color:var(--muted);overflow:hidden;text-overflow:ellipsis}
 .calo .cr.ann{opacity:.5;text-decoration:line-through}
+/* squadra completa (anche prima di pubblicare): giorno e turni in verde, come nella scheda Eventi */
+.calo .gg.completo{background:#E3F3E9}
+.calo .cr.completo{background:#CFEBDA}
+#gc .gct.completo{background:#E3F3E9;border-color:#9FD0B2}
+#gc .gct.completo.pubb{border-color:var(--ok)}
+.gct .sq-ok{font-size:.78rem;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--ok);color:#fff}
 .gct{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px}
 .gcl{margin:8px 0}
 .gcr{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 8px;padding:7px 8px;border-bottom:1px solid var(--line);border-radius:8px}
@@ -2854,12 +2860,12 @@ function calendarioCand(turni){
     const fab = !fb.posti ? '' : inc
       ? `<div class="fab ko" title="${esc(testoManca(fb))}"><span class="lg">mancano <b>${fb.manca}</b> su ${fb.posti}</span><span class="sm"><b>${fb.manca}</b>/${fb.posti}</span></div>`
       : `<div class="fab ${assegnata?'ok':'neu'}" title="Servono ${fb.posti} persone${assegnata?': squadre assegnate':': candidati sufficienti, squadre ancora da completare'}${pubblicata?' e pubblicate':''}"><span class="lg">servono ${fb.posti}${sp}</span><span class="sm">${fb.posti}${sp}</span></div>`;
-    h+=`<div class="gg ${tg.length?'':'off'} ${d===o?'oggi':''} ${inc?'inc':''} ${pubblicata&&!inc?'pubb':''}"${tg.length?`onclick="giornoCand('${d}')" role="button" tabindex="0"`:''}><div class="num">${g}</div>${fab}`
+    h+=`<div class="gg ${tg.length?'':'off'} ${d===o?'oggi':''} ${inc?'inc':''} ${pubblicata&&!inc?'pubb':''} ${eventoCompleto(tv)?'completo':''}"${tg.length?`onclick="giornoCand('${d}')" role="button" tabindex="0"`:''}><div class="num">${g}</div>${fab}`
       + tg.map(t=>{
           const p=piscinaById(t.piscina_id)||{nome:'?'}; const k=S.cand.filter(x=>x.turno_id===t.id); const posti=(t.fotografi||0)+(t.stampatori||0);
           const nomi=k.map(x=>{ const sq=S.ass.some(a=>a.turno_id===t.id&&a.collaboratore_id===x.collaboratore_id); return (sq?'★':'')+esc(nomeC(x.collaboratore_id).split(' ')[0]); });
           const lett=fasciaDi(t);
-          return `<div class="cr ${t.annullato?'ann':''}" style="--c:${coloreSede(p)}" title="${esc(p.nome)} ${hm(t.ora_inizio)}–${hm(t.ora_fine)}">
+          return `<div class="cr ${t.annullato?'ann':turnoCompleto(t)?'completo':''}" style="--c:${coloreSede(p)}" title="${esc(p.nome)} ${hm(t.ora_inizio)}–${hm(t.ora_fine)}">
             <b>${lett}</b><span class="${t.annullato?'':k.length>=posti&&!fb.corti.has(t.id)?'pieno':'manca'}">${t.annullato?'annull.':k.length+'/'+posti}</span>
             <span class="nm">${nomi.slice(0,3).join(', ')}${nomi.length>3?' +'+(nomi.length-3):''}</span></div>`;
         }).join('') + '</div>';
@@ -2924,8 +2930,9 @@ function renderGC(){
     const nFuori = sedeNascosta(t.piscina_id) ? k.filter(x=>!ass.some(a=>a.collaboratore_id===x.collaboratore_id) && giaInSquadraAltrove(x.collaboratore_id,t)).length : 0;
     const stato = t.annullato ? '<span class="stato ann">Annullato</span>'
       : t.pubblicato ? '<span class="stato pubb">✓ Squadra pubblicata</span>' : '<span class="stato bozza">Squadra da pubblicare</span>';
-    return `<div class="gct ${t.annullato?'':t.pubblicato?'pubb':'bozza'}" data-t="${t.id}" style="border-left:6px solid ${coloreSede(p)}">
-      <div class="t-head"><b>${esc(p.nome)}</b><span class="t-ora">${hm(t.ora_inizio)}–${hm(t.ora_fine)}</span> ${stato}</div>
+    const ok = !t.annullato && turnoCompleto(t);
+    return `<div class="gct ${t.annullato?'':t.pubblicato?'pubb':'bozza'} ${ok?'completo':''}" data-t="${t.id}" style="border-left:6px solid ${coloreSede(p)}">
+      <div class="t-head"><b>${esc(p.nome)}</b><span class="t-ora">${hm(t.ora_inizio)}–${hm(t.ora_fine)}</span> ${ok?'<span class="sq-ok">✓ Squadra completa</span>':''} ${stato}</div>
       <div class="note">Servono ${t.fotografi} foto + ${t.stampatori} stampa · candidati <b>${k.length}</b>${nFuori?' (di cui '+nFuori+' già in squadra altrove)':''} · in squadra <b class="${nF>=t.fotografi&&nS>=t.stampatori?'okc':'koc'}">${ass.length}/${posti}</b> (foto ${nF}/${t.fotografi}, stampa ${nS}/${t.stampatori})</div>
       ${t.annullato?'':`<button type="button" class="gc-apri" aria-expanded="${S.gcAperti.has(t.id)}" onclick="apriListaGC('${t.id}')">${S.gcAperti.has(t.id)?'Nascondi':'Mostra'} candidati e squadra <span class="note">(${new Set([...k.map(x=>x.collaboratore_id),...ass.map(a=>a.collaboratore_id)]).size})</span><span class="sp"></span><span class="fr">▾</span></button>
       ${S.gcAperti.has(t.id)?elencoPersone(t):''}
