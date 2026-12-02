@@ -913,10 +913,11 @@ function formTurno(id){
     <label class="campo"><span>Sede</span><select name="piscina_id" required>${opz}</select></label>
     ${t?`<label class="campo"><span>Data</span><input type="date" name="data" value="${dataDef}" required></label>`
       :`<div class="due">
-      <label class="campo"><span>Data (o primo giorno)</span><input type="date" name="data" value="${dataDef}" required></label>
-      <label class="campo"><span>Fino al (facoltativo)</span><input type="date" name="data_fine"></label>
+      <label class="campo"><span>Data (o primo giorno)</span><input type="date" name="data" value="${dataDef}" data-prima="${dataDef}" required
+        onchange="const fi=this.form.data_fine; if(!fi.value || fi.value===this.dataset.prima || fi.value<this.value) fi.value=this.value; fi.min=this.value; this.dataset.prima=this.value"></label>
+      <label class="campo"><span>Fino al</span><input type="date" name="data_fine" value="${dataDef}" min="${dataDef}"></label>
     </div>
-    <p class="note" style="margin:-4px 0 12px">Con “Fino al” si creano i turni per ogni giorno, dal primo all’ultimo compresi. I giorni di chiusura poi si eliminano uno per uno.</p>`}
+    <p class="note" style="margin:-4px 0 12px">“Fino al” parte uguale al primo giorno (evento di un giorno solo): cambialo per un evento di più giorni. Si creano i turni per ogni giorno, dal primo all’ultimo compresi; i giorni di chiusura poi si eliminano uno per uno.</p>`}
     ${orari}
     <div class="due">
       <label class="campo"><span>Fotografi richiesti</span><input type="number" min="0" max="30" name="fotografi" value="${t?t.fotografi:2}" required></label>
