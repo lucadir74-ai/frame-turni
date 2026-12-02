@@ -3270,9 +3270,32 @@ async function caricaUsoPostazioni(){
   S.usoPost = r.error ? [] : r.data.filter(e=>postDiEvento(e).length);
 }
 // la stessa postazione in un altro evento con date che si sovrappongono
-function postAltroveEv(pid,e){
-  const tutti=[...(S.usoPost||[]), ...(S.eventi||[]).filter(x=>!(S.usoPost||[]).some(u=>u.id===x.id))];
-  return tutti.find(x=>x.id!==e.id && postDiEvento(x).includes(pid) && x.data_inizio<=e.data_fine && e.data_inizio<=x.data_fine);
+// È occupata solo se, in un giorno in comune, un turno dell'altro evento si accavalla con un turno di questo:
+// se uno finisce prima che inizi l'altro (es. mattina e pomeriggio) la stessa postazione va bene per tutti e due.
+// ctx = { altri, turni } letto dal database con eventiSovrapposti. Restituisce { ev, a, b } (a = turno di questo evento, b = dell'altro) o null.
+function postAltroveEv(pid,e,ctx){
+  if(!ctx) return null;
+  const mie=ctx.turni.filter(t=>t.evento_id===e.id);
+  for(const x of ctx.altri){
+    if(x.id===e.id || !postDiEvento(x).includes(pid)) continue;
+    for(const b of ctx.turni.filter(t=>t.evento_id===x.id)){
+      const a=mie.find(a=>a.data===b.data && hm(a.ora_inizio)<hm(b.ora_fine) && hm(b.ora_inizio)<hm(a.ora_fine));
+      if(a) return { ev:x, a, b };
+    }
+  }
+  return null;
+}
+function testoOccupata(o){ return 'è a '+nomeSedeEv(o.ev)+' '+giornoBreve(o.b.data)+' '+hm(o.b.ora_inizio)+'–'+hm(o.b.ora_fine); }
+// gli altri eventi che hanno almeno un giorno in comune con questo (di qualunque mese) e i turni di tutti, nei giorni in comune
+async function eventiSovrapposti(e){
+  const r=await sb.from('tp_eventi').select('id,nome,piscina_id,data_inizio,data_fine,postazioni,postazione_centrale')
+    .lte('data_inizio',e.data_fine).gte('data_fine',e.data_inizio).neq('id',e.id);
+  if(r.error) return null;
+  const altri=r.data.filter(x=>postDiEvento(x).length);
+  if(!altri.length) return { altri, turni:[] };
+  const t=await sb.from('tp_turni').select('evento_id,data,ora_inizio,ora_fine,annullato')
+    .in('evento_id',[e.id, ...altri.map(x=>x.id)]).gte('data',e.data_inizio).lte('data',e.data_fine).eq('annullato',false);
+  return t.error ? null : { altri, turni:t.data.filter(x=>!x.annullato) };
 }
 const giornoBreve=d=>{ const [y,m,g]=d.split('-').map(Number); return new Date(y,m-1,g).toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short'}); };
 function dovePost(pid){
@@ -3355,19 +3378,22 @@ function eventoById(id){ return (S.eventi||[]).find(e=>e.id===id); }
 async function formPostEvento(eid, giorno){
   const e=eventoById(eid); if(!e) return;
   const tornaGiorno = giorno && document.getElementById('gc') ? giorno : null;
-  if(!S.usoPost) await caricaUsoPostazioni();
+  const altri=await eventiSovrapposti(e);
+  if(!altri){ toast('Non riesco a controllare gli altri eventi: riprova.',true); return; }
   const sel=postDiEvento(e), c=centraleDi(e);
-  const lista=S.postazioni.filter(x=>x.attiva || sel.includes(x.id));
+  // le libere prima, poi quelle già occupate da un altro evento nelle stesse date (non si possono scegliere)
+  const lista=S.postazioni.filter(x=>x.attiva || sel.includes(x.id))
+    .map(x=>({x, alt:postAltroveEv(x.id,e,altri)})).sort((a,b)=>(!!a.alt-!!b.alt));
   apriDialog('Postazioni · '+nomeSedeEv(e), `
-    <p class="note" style="margin:0 0 10px">${esc(periodoEvento(e))}. Spunta le postazioni che vanno all'evento e segna quale è la <b>centrale</b>.</p>
-    ${lista.length ? lista.map(x=>{ const alt=postAltroveEv(x.id,e);
-      return `<div class="spunta" style="align-items:flex-start;justify-content:space-between;gap:10px">
-        <label style="display:flex;gap:8px;align-items:flex-start;flex:1"><input type="checkbox" name="post" value="${x.id}" ${sel.includes(x.id)?'checked':''} style="width:18px;height:18px">
+    <p class="note" style="margin:0 0 10px">${esc(periodoEvento(e))}. Spunta le postazioni che vanno all'evento e segna quale è la <b>centrale</b>. Quelle già assegnate a un altro evento in turni che si accavallano non si possono scegliere (se uno finisce prima che inizi l'altro, va bene).</p>
+    ${lista.length ? lista.map(({x,alt})=>{ const blocca = alt && !sel.includes(x.id);
+      return `<div class="spunta" style="align-items:flex-start;justify-content:space-between;gap:10px;${blocca?'opacity:.55':''}">
+        <label style="display:flex;gap:8px;align-items:flex-start;flex:1"><input type="checkbox" name="post" value="${x.id}" ${sel.includes(x.id)?'checked':''} ${blocca?'disabled':''} style="width:18px;height:18px">
         <span><b>${esc(x.nome)}</b> ${pallCond(x.condizione)}${x.attiva?'':' <span class="tag">non attiva</span>'}
         <br><span class="note">${[x.pc_modello,x.monitor,x.stampante].filter(Boolean).map(esc).join(' · ')||'attrezzatura non indicata'}</span>
-        ${alt?`<br><span class="note" style="color:var(--warn)">⚠ Nelle stesse date è già a ${esc(nomeSedeEv(alt))} (${esc(periodoEvento(alt))})</span>`:''}
+        ${alt?`<br><span class="note" style="color:${blocca?'inherit':'var(--red)'}">🔒 Occupata: ${esc(testoOccupata(alt))}${blocca?'':' — togli la spunta'}</span>`:''}
         ${x.condizione<=2?`<br><span class="note" style="color:var(--warn)">${esc(CONDIZIONE[x.condizione][1])}</span>`:''}</span></label>
-        <label style="display:flex;gap:6px;align-items:center;white-space:nowrap;font-weight:500"><input type="radio" name="centrale" value="${x.id}" ${c===x.id?'checked':''} style="width:18px;height:18px"> centrale</label></div>`; }).join('')
+        <label style="display:flex;gap:6px;align-items:center;white-space:nowrap;font-weight:500"><input type="radio" name="centrale" value="${x.id}" ${c===x.id?'checked':''} ${blocca?'disabled':''} style="width:18px;height:18px"> centrale</label></div>`; }).join('')
       : '<div class="vuoto">Nessuna postazione attiva. Aggiungila nella scheda Postazioni.</div>'}`,
   async f=>{
     const ids=[...f.querySelectorAll('[name=post]:checked')].map(x=>x.value);
@@ -3375,8 +3401,11 @@ async function formPostEvento(eid, giorno){
     if(cen && !ids.includes(cen)) ids.push(cen);           // segnata come centrale = va all'evento
     if(ids.length===1) cen=ids[0];                         // con una sola postazione è lei la centrale
     if(ids.length>1 && !cen && !confirm('Non hai segnato quale postazione è la centrale. Salvare lo stesso?')) return false;
-    const conf=ids.map(id=>postAltroveEv(id,e)&&postazioneById(id)).filter(Boolean);
-    if(conf.length && !confirm(conf.map(x=>x.nome).join(', ')+(conf.length===1?' è':' sono')+' già in un altro evento nelle stesse date. Assegnare lo stesso?')) return false;
+    // ricontrolla sul database (qualcun altro potrebbe averle appena assegnate altrove)
+    const ora=await eventiSovrapposti(e);
+    if(!ora){ toast('Non riesco a controllare gli altri eventi: riprova.',true); return false; }
+    const conf=ids.map(id=>{ const a=postAltroveEv(id,e,ora); return a && (postazioneById(id).nome+' '+testoOccupata(a)); }).filter(Boolean);
+    if(conf.length){ toast('Non si può salvare: '+conf.join('; ')+'. Togli la spunta.',true); return false; }
     if(errore((await sb.from('tp_eventi').update({postazioni:ids, postazione_centrale:cen}).eq('id',e.id)).error)) return false;
     toast(ids.length?'Postazioni dell\'evento salvate.':'Postazioni tolte dall\'evento.');
     S.usoPost=null; await caricaMese();

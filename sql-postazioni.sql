@@ -65,6 +65,76 @@ begin
   end if;
 end $$;
 
+-- una postazione non può stare in due eventi con turni che si accavallano.
+-- Va bene lo stesso giorno se uno finisce prima che inizi l'altro (es. un evento di mattina e uno di pomeriggio).
+-- Il database rifiuta il salvataggio anche se due persone assegnano la stessa postazione nello stesso momento,
+-- e anche quando si cambiano gli orari di un turno (o se ne aggiunge uno) facendolo accavallare.
+
+-- restituisce il messaggio di errore se l'evento p_evento, con le postazioni p_post, si accavalla con un altro; altrimenti null
+create or replace function public.tp_conflitto_postazioni(p_evento uuid, p_post uuid[])
+ returns text
+ language sql
+ stable
+ set search_path to 'public'
+as $function$
+  select format('La postazione "%s" è già a %s il %s dalle %s alle %s: non può andare anche a questo evento alla stessa ora.',
+                q.nome, coalesce(nullif(e.nome, ''), p.nome), to_char(b.data, 'DD/MM'),
+                left(b.ora_inizio::text, 5), left(b.ora_fine::text, 5))
+    from tp_turni a
+    join tp_turni b on b.data = a.data and b.evento_id <> a.evento_id and not b.annullato
+                   and a.ora_inizio < b.ora_fine and b.ora_inizio < a.ora_fine
+    join tp_eventi e on e.id = b.evento_id
+    join tp_piscine p on p.id = e.piscina_id
+    join tp_postazioni q on q.id = any (e.postazioni) and q.id = any (p_post)
+   where a.evento_id = p_evento and not a.annullato
+   limit 1
+$function$;
+
+-- sull'evento: quando cambiano le sue postazioni
+create or replace function public.tp_postazioni_libere()
+ returns trigger
+ language plpgsql
+ set search_path to 'public'
+as $function$
+declare
+  msg text;
+begin
+  if coalesce(cardinality(new.postazioni), 0) = 0 then return new; end if;
+  msg := tp_conflitto_postazioni(new.id, new.postazioni);
+  if msg is not null then raise exception '%', msg; end if;
+  return new;
+end
+$function$;
+
+drop trigger if exists tp_postazioni_libere on public.tp_eventi;
+create trigger tp_postazioni_libere
+  before insert or update of postazioni on public.tp_eventi
+  for each row execute function public.tp_postazioni_libere();
+
+-- sui turni: quando si aggiunge un turno o se ne cambiano giorno/orari, o si ripristina un turno annullato
+create or replace function public.tp_postazioni_libere_turno()
+ returns trigger
+ language plpgsql
+ set search_path to 'public'
+as $function$
+declare
+  post uuid[];
+  msg text;
+begin
+  if new.evento_id is null or new.annullato then return new; end if;
+  select e.postazioni into post from tp_eventi e where e.id = new.evento_id;
+  if coalesce(cardinality(post), 0) = 0 then return new; end if;
+  msg := tp_conflitto_postazioni(new.evento_id, post);
+  if msg is not null then raise exception '%', msg; end if;
+  return new;
+end
+$function$;
+
+drop trigger if exists tp_postazioni_libere_turno on public.tp_turni;
+create trigger tp_postazioni_libere_turno
+  after insert or update of data, ora_inizio, ora_fine, annullato, evento_id on public.tp_turni
+  for each row execute function public.tp_postazioni_libere_turno();
+
 -- accesso: solo gli organizzatori (stessa email di un collaboratore attivo con la spunta organizzatore)
 alter table public.tp_postazioni enable row level security;
 
