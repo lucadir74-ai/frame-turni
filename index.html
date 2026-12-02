@@ -53,6 +53,14 @@ main{max-width:1100px;margin:0 auto;padding:16px}
 .giorno{margin:22px 0 8px;font:700 1.05rem var(--fc);text-transform:capitalize;display:flex;align-items:baseline;gap:10px}
 .giorno small{font:500 .85rem var(--f);color:var(--muted);text-transform:none}
 .evento{background:var(--card);border:1px solid var(--line);border-left:8px solid var(--c);border-radius:12px;padding:12px 14px;margin-bottom:14px}
+/* evento con tutte le squadre complete (anche prima di pubblicare): si riconosce a colpo d'occhio */
+.evento.completo{background:#E3F3E9;border-color:#9FD0B2;border-left-color:var(--ok)}
+.ev-ok{display:inline-block;background:var(--ok);color:#fff;font:700 .8rem var(--fc);border-radius:99px;padding:3px 10px;margin-left:8px;vertical-align:middle;white-space:nowrap}
+.evento.completo .ev-giorni{background:#fff;border-radius:10px;padding:0 8px}
+.ev-tab.completo{border-color:var(--ok);background:#E3F3E9}
+.ev-tab.completo[aria-pressed=true]{background:var(--ok);border-color:var(--ok)}
+.rg.completo{background:#EEF8F2}
+.rg.completo:hover{background:#E3F3E9}
 .ev-tabs{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;margin-bottom:6px;scrollbar-width:thin}
 .ev-tab{flex:none;display:inline-flex;align-items:center;gap:7px;background:var(--card);border:1px solid var(--line);border-radius:99px;padding:6px 14px;font-weight:600;font-size:.9rem;white-space:nowrap;color:var(--ink);cursor:pointer}
 .ev-tab i{width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}
@@ -724,9 +732,9 @@ function vistaTurni(){
   S.evSel=sel;   // la scelta resta anche cambiando mese: se l'evento qui non c'è, si vedono tutti
   if(sel!=='tutti' && !chiavi.includes(sel)) sel='tutti';
   if(chiavi.length>1){
-    const tab=(k,nome,col,n)=>`<button class="ev-tab" style="--c:${col}" aria-pressed="${sel===k}" onclick="scegliEvento('${k}')">${col?'<i></i>':''}${esc(nome)}${n!=null?` <small>${n}</small>`:''}</button>`;
+    const tab=(k,nome,col,n,ok)=>`<button class="ev-tab ${ok?'completo':''}" style="--c:${col}" aria-pressed="${sel===k}" onclick="scegliEvento('${k}')">${col?'<i></i>':''}${ok?'✓ ':''}${esc(nome)}${n!=null?` <small>${n}</small>`:''}</button>`;
     h+='<div class="ev-tabs" role="toolbar" aria-label="Scegli evento">'+tab('tutti','Tutti','',null)
-      +eventi.map(e=>{ const p=piscinaById(e.piscina_id)||{nome:'?'}; return tab(e.id, e.nome||p.nome, coloreSede(p), S.turni.filter(t=>t.evento_id===e.id).length); }).join('')
+      +eventi.map(e=>{ const p=piscinaById(e.piscina_id)||{nome:'?'}, tt=S.turni.filter(t=>t.evento_id===e.id); return tab(e.id, e.nome||p.nome, coloreSede(p), tt.length, eventoCompleto(tt.filter(t=>!t.annullato))); }).join('')
       +(senza.length?tab('senza','Turni senza evento','var(--grigio)',senza.length):'')+'</div>';
   }
   eventi.forEach(e=>{ if(sel==='tutti'||sel===e.id) h+=cardEvento(e, S.turni.filter(t=>t.evento_id===e.id), sel!=='tutti'); });
@@ -755,8 +763,9 @@ function cardEvento(e, turni, solo){
     : `<span class="pieno">✓ ${giorniFut.length===1?'giornata coperta':'tutte le giornate coperte'}</span>`;
   const pubb=validi.filter(t=>t.pubblicato).length;
   const fasce=e ? testoFasce(e) : '';
-  let h=`<div class="evento" style="--c:${coloreSede(p)}">
-    <div class="ev-head"><div><b>${esc(e?.nome||p.nome)}</b>${e && e.nome && e.nome!==p.nome?` <span class="note">${esc(p.nome)}</span>`:''}
+  const completo=eventoCompleto(validi);
+  let h=`<div class="evento ${completo?'completo':''}" style="--c:${coloreSede(p)}">
+    <div class="ev-head"><div><b>${esc(e?.nome||p.nome)}</b>${completo?`<span class="ev-ok">✓ Squadre complete${pubb<validi.length?' · da pubblicare':''}</span>`:''}${e && e.nome && e.nome!==p.nome?` <span class="note">${esc(p.nome)}</span>`:''}
       <div class="note">${e?periodoEvento(e)+(fasce?' · '+fasce:'')+' · '+e.fotografi+' foto + '+e.stampatori+' stampa':'Turni senza evento'}</div></div></div>
     <div class="ev-stat"><span>${turni.length} turni questo mese</span>${validi.length?`${statCand}<span>squadre pubblicate ${pubb}/${validi.length}</span>`:''}${ann?`<span class="ko">annullati ${ann}</span>`:''}</div>
     <div class="azioni"><button class="btn pic ${aperto?'':'pri'}" onclick="apriEvento('${key}',${!aperto})">${aperto?'Nascondi turni':'Mostra turni'}</button>
@@ -769,6 +778,10 @@ function cardEvento(e, turni, solo){
     return `<div class="gr"><div class="gr-d">${giorno}</div><div class="gr-t">${turni.filter(t=>t.data===g).map(rigaTurno).join('')}</div></div>`; }).join('')+'</div>';
   return h+'</div>';
 }
+// squadra completa = assegnati tutti i fotografi e gli stampatori richiesti (pubblicata o no)
+function turnoCompleto(t){ const a=analisiTurno(t); return a.nF>=(t.fotografi||0) && a.nS>=(t.stampatori||0) && a.ass.length>0; }
+// evento completo = tutti i suoi turni non annullati hanno la squadra completa
+function eventoCompleto(validi){ return validi.length>0 && validi.every(turnoCompleto); }
 // una riga per turno: il dettaglio con tutti i bottoni si apre toccandola
 function rigaTurno(t){
   const a=analisiTurno(t), nc=S.cand.filter(k=>k.turno_id===t.id).length;
@@ -776,7 +789,7 @@ function rigaTurno(t){
   if(t.annullato) return `<button class="rg ann" onclick="apriTurno('${t.id}')"><span class="or">${ore}</span><span class="stato ann">Annullato${t.motivo_annullo?' · '+esc(t.motivo_annullo):''}</span><span class="sp"></span><span class="chev">›</span></button>`;
   const cls=(n,r)=> n>=r ? 'pieno' : 'manca';
   const daConf = t.data<=oggi() && a.ass.length && !t.presenze_ok;
-  return `<button class="rg" onclick="apriTurno('${t.id}')"><span class="or">${ore}</span>
+  return `<button class="rg ${a.nF>=(t.fotografi||0) && a.nS>=(t.stampatori||0) && a.ass.length?'completo':''}" onclick="apriTurno('${t.id}')"><span class="or">${ore}</span>
     <span class="${cls(a.nF,t.fotografi)}">Foto ${a.nF}/${t.fotografi}</span><span class="${cls(a.nS,t.stampatori)}">Stampa ${a.nS}/${t.stampatori}</span>
     <span class="pp">${nc} ${nc===1?'candidato':'candidati'}</span>
     ${a.avvisi.length?'<span class="manca" title="'+esc(a.avvisi.join('; '))+'">⚠</span>':''}${daConf?'<span class="manca">presenze?</span>':''}
