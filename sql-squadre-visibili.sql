@@ -7,6 +7,7 @@
 --  · se acceso, nel calendario dei ragazzi compare la scheda "Squadre" (link: calendario.html?vista=squadre)
 --    con tutti i turni dell'evento da oggi in poi e, per le squadre pubblicate, i nomi e il ruolo (foto/stampa);
 --  · ognuno vede solo gli eventi a cui si è candidato o in cui è in squadra (anche per un solo turno);
+--  · dei turni con la squadra pubblicata vede solo quelli in cui è in squadra;
 --  · risponde solo a chi è iscritto e attivo; arrivano solo i nomi, mai telefono, email o id degli altri.
 
 alter table public.tp_eventi add column if not exists squadre_pubbliche boolean not null default false;
@@ -32,7 +33,10 @@ as $function$
                    where a.turno_id = t.id), '[]'::json) else '[]'::json end
             ) order by t.data, t.ora_inizio, p.nome)
             from tp_turni t join tp_piscine p on p.id = t.piscina_id
-           where t.evento_id = e.id and t.data >= (now() at time zone 'Europe/Rome')::date), '[]'::json)
+           where t.evento_id = e.id and t.data >= (now() at time zone 'Europe/Rome')::date
+             -- squadra pubblicata: il turno lo vede solo chi è in squadra (restano i turni non ancora pubblicati e gli annullati)
+             and (not t.pubblicato or t.annullato
+                  or exists (select 1 from tp_assegnazioni a3 where a3.turno_id = t.id and a3.collaboratore_id = p_collab))), '[]'::json)
       ) order by e.data_inizio)
       from tp_eventi e
      where e.squadre_pubbliche

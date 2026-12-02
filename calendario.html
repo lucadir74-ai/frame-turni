@@ -571,7 +571,8 @@ function vistaSquadre(){
     <div class="ambiti"><button aria-current="${!S.soloMieiSq}" onclick="soloMieiSquadre(false)">Tutti i giorni</button><button aria-current="${!!S.soloMieiSq}" onclick="soloMieiSquadre(true)">Solo i giorni in cui lavoro</button></div>`;
   let vuoto=true;
   ev.forEach(e=>{
-    let turni=e.turni||[];
+    // squadra pubblicata: solo i turni in cui sono in squadra (lo fa anche il database, con sql-squadre-visibili.sql aggiornato)
+    let turni=(e.turni||[]).filter(t=>!t.pubblicato || t.annullato || (t.squadra||[]).some(io));
     if(S.soloMieiSq){ const giorni=new Set(turni.filter(t=>(t.squadra||[]).some(io)).map(t=>t.data)); turni=turni.filter(t=>giorni.has(t.data)); }
     if(!turni.length) return; vuoto=false;
     if(ev.length>1) h+=`<h2 style="font:700 1.15rem var(--fc);margin:16px 0 8px">${esc(e.nome)}</h2>`;
