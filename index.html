@@ -727,9 +727,7 @@ function analisiTurno(t){
     const st=statoPersona(c,t);
     if(st.conflitto) avvisi.push(c.nome+' è in un altro turno alla stessa ora');
     else if(st.disp===false) avvisi.push(c.nome+' non si è candidato a questo turno');
-  });
-  postDiTurno(t).forEach(pid=>{ const x=postAltrove(pid,t); if(x) avvisi.push('La postazione '+((postazioneById(pid)||{nome:'?'}).nome)+' è già a '+((piscinaById(x.piscina_id)||{nome:'?'}).nome)+' alla stessa ora'); });
-  return { ass, nF, nS, avvisi };
+  });  return { ass, nF, nS, avvisi };
 }
 
 function vistaTurni(){
@@ -787,12 +785,14 @@ function cardEvento(e, turni, solo){
   const completo=eventoCompleto(validi);
   let h=`<div class="evento ${completo?'completo':''}" style="--c:${coloreSede(p)}">
     <div class="ev-head"><div><b>${esc(e?.nome||p.nome)}</b>${completo?`<span class="ev-ok">✓ Squadre complete${pubb<validi.length?' · da pubblicare':''}</span>`:''}${e && e.nome && e.nome!==p.nome?` <span class="note">${esc(p.nome)}</span>`:''}
-      <div class="note">${e?periodoEvento(e)+(fasce?' · '+fasce:'')+' · '+e.fotografi+' foto + '+e.stampatori+' stampa':'Turni senza evento'}</div></div></div>
+      <div class="note">${e?periodoEvento(e)+(fasce?' · '+fasce:'')+' · '+e.fotografi+' foto + '+e.stampatori+' stampa':'Turni senza evento'}</div>
+      ${e && !S.postMancanti?`<div class="note">🖨 Postazioni: ${postDiEvento(e).length?testoPostEvento(e)+(postDiEvento(e).length>1&&!centraleDi(e)?' · <span style="color:var(--warn)">manca la centrale</span>':''):'<span style="color:var(--warn)">nessuna assegnata</span>'}</div>`:''}</div></div>
     <div class="ev-stat"><span>${turni.length} turni questo mese</span>${validi.length?`${statCand}<span>squadre pubblicate ${pubb}/${validi.length}</span>`:''}${ann?`<span class="ko">annullati ${ann}</span>`:''}</div>
     <div class="azioni"><button class="btn pic ${aperto?'':'pri'}" onclick="apriEvento('${key}',${!aperto})">${aperto?'Nascondi turni':'Mostra turni'}</button>
       ${e && validi.length>pubb?`<button class="btn pic pri" onclick="pubblicaEvento('${e.id}')">Pubblica squadre (${validi.length-pubb})</button>`:''}
       ${e && validi.length?`<button class="btn pic" onclick="avvisaEvento('${e.id}')">Avvisa su WhatsApp</button>`:''}${e && pubb?`<button class="btn pic" onclick="ritiraEvento('${e.id}')">Ritira squadre (${pubb})</button>`:''}
       ${e?`<button class="btn pic ${e.mostra_colleghi?'pri':''}" aria-pressed="${!!e.mostra_colleghi}" title="Se acceso, chi è in squadra vede chi lavora con lui quel giorno" onclick="colleghiEvento('${e.id}')">Colleghi visibili: ${e.mostra_colleghi?'sì':'no'}</button><button class="btn pic ${e.squadre_pubbliche?'pri':''}" aria-pressed="${!!e.squadre_pubbliche}" title="Se acceso, nel calendario tutti i collaboratori vedono la scheda Squadre con tutti i turni dell'evento e chi c'è" onclick="squadrePerTutti('${e.id}')">Squadre per tutti: ${e.squadre_pubbliche?'sì':'no'}</button>`:''}
+      ${e && !S.postMancanti?`<button class="btn pic" onclick="formPostEvento('${e.id}')">Postazioni (${postDiEvento(e).length})</button>`:''}
       ${e?`<button class="btn pic" onclick="apriCalEvento('${e.id}')">Calendario posti</button><button class="btn pic" onclick="formEvento('${e.id}')">Modifica evento</button><details class="menu"><summary class="btn pic" aria-label="Altre azioni">⋯</summary><div class="menu-b"><button class="btn pic del" onclick="eliminaEvento('${e.id}')">Elimina evento</button></div></details>`:''}</div>`;
   if(aperto && turni.length) h+='<div class="ev-giorni">'+[...new Set(turni.map(t=>t.data))].map(g=>{
     const [y,m,d]=g.split('-').map(Number), giorno=new Date(y,m-1,d).toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short'});
@@ -3240,6 +3240,8 @@ async function eliminaPiscina(id){
 }
 
 // ---------- POSTAZIONI ----------
+// una postazione = 1 PC, 1 monitor, 1 stampante e una sacca di cavi.
+// Si assegnano all'EVENTO (una o più) e tra quelle dell'evento se ne sceglie una centrale.
 // condizione della postazione: pallini da 1 a 5, come l'importanza delle sedi (5 = ottima)
 const CONDIZIONE={5:['Ottima','Come nuova, nessun problema'],4:['Buona','Funziona bene, segni di uso leggeri'],
   3:['Discreta','Funziona, ma si vede che ha lavorato (graffi, cavi segnati)'],2:['Da controllare','Qualche problema o pezzo da verificare prima di partire'],
@@ -3249,34 +3251,39 @@ function pallCond(n){
   return '<span class="imp" title="Condizione '+n+' su 5: '+esc(c[0])+' — '+esc(c[1])+'">'+[1,2,3,4,5].map(i=>'<i class="'+(i<=n?'on':'')+'"></i>').join('')+'</span>'
     + (n<=2 ? ` <span class="tag" style="color:${n===1?'var(--red)':'var(--warn)'};border-color:currentColor">${esc(c[0])}</span>` : '');
 }
-function monitorDi(p){ return (p&&Array.isArray(p.monitors)?p.monitors:[]).map(x=>x&&x.modello).filter(Boolean); }
 function postazioneById(id){ return (S.postazioni||[]).find(p=>p.id===id); }
-function postDiTurno(t){ return t && Array.isArray(t.postazioni) ? t.postazioni : []; }
-function nomiPost(t){ return postDiTurno(t).map(id=>(postazioneById(id)||{nome:'?'}).nome); }
-// la stessa postazione in un altro turno non annullato dello stesso giorno, con orari che si sovrappongono
-function postAltrove(pid,t){
-  return S.turni.find(x=>x.id!==t.id && !x.annullato && x.data===t.data && postDiTurno(x).includes(pid)
-    && hm(x.ora_inizio)<hm(t.ora_fine) && hm(t.ora_inizio)<hm(x.ora_fine));
+// postazioni dell'evento (quelle eliminate nel frattempo non si contano)
+function postDiEvento(e){ return e && Array.isArray(e.postazioni) ? e.postazioni.filter(id=>postazioneById(id)) : []; }
+function centraleDi(e){ const ids=postDiEvento(e); return ids.length===1 ? ids[0] : (ids.includes(e.postazione_centrale) ? e.postazione_centrale : null); }
+// testo "Postazione 1 (centrale), Postazione 2"
+function testoPostEvento(e){
+  const c=centraleDi(e);
+  return postDiEvento(e).sort((a,b)=>(b===c)-(a===c)).map(id=>'<b>'+esc(postazioneById(id).nome)+'</b>'+(id===c?' (centrale)':'')).join(', ');
 }
-// dove sono le postazioni: turni (non annullati) da 3 mesi fa a 6 mesi avanti che ne hanno almeno una
+function nomeSedeEv(e){ const s=(piscinaById(e.piscina_id)||{nome:'?'}).nome; return e.nome && e.nome!==s ? e.nome+' · '+s : s; }
+// eventi da 3 mesi fa a 6 mesi avanti che hanno almeno una postazione: servono per sapere dove sono
 async function caricaUsoPostazioni(){
   const [y,m,d]=oggi().split('-').map(Number);
   const f=x=>x.getFullYear()+'-'+pad(x.getMonth()+1)+'-'+pad(x.getDate());
-  const r=await sb.from('tp_turni').select('id,data,ora_inizio,ora_fine,piscina_id,postazioni,annullato,evento_id')
-    .gte('data',f(new Date(y,m-1,d-90))).lte('data',f(new Date(y,m-1,d+180))).eq('annullato',false).order('data').order('ora_inizio');
-  S.usoPost = r.error ? [] : r.data.filter(t=>postDiTurno(t).length);
+  const r=await sb.from('tp_eventi').select('id,nome,piscina_id,data_inizio,data_fine,postazioni,postazione_centrale')
+    .gte('data_fine',f(new Date(y,m-1,d-90))).lte('data_inizio',f(new Date(y,m-1,d+180))).order('data_inizio');
+  S.usoPost = r.error ? [] : r.data.filter(e=>postDiEvento(e).length);
 }
+// la stessa postazione in un altro evento con date che si sovrappongono
+function postAltroveEv(pid,e){
+  const tutti=[...(S.usoPost||[]), ...(S.eventi||[]).filter(x=>!(S.usoPost||[]).some(u=>u.id===x.id))];
+  return tutti.find(x=>x.id!==e.id && postDiEvento(x).includes(pid) && x.data_inizio<=e.data_fine && e.data_inizio<=x.data_fine);
+}
+const giornoBreve=d=>{ const [y,m,g]=d.split('-').map(Number); return new Date(y,m-1,g).toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short'}); };
 function dovePost(pid){
   if(!S.usoPost) return '<span class="note">…</span>';
-  const u=S.usoPost.filter(t=>postDiTurno(t).includes(pid)), o=oggi();
-  const sede=t=>esc((piscinaById(t.piscina_id)||{nome:'?'}).nome);
-  const gb=d=>{ const [y,m,g]=d.split('-').map(Number); return new Date(y,m-1,g).toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short'}); };
-  const oggiT=u.filter(t=>t.data===o), prima=u.filter(t=>t.data<o), dopo=u.filter(t=>t.data>o);
+  const u=S.usoPost.filter(e=>postDiEvento(e).includes(pid)), o=oggi();
+  const ora=u.filter(e=>e.data_inizio<=o && e.data_fine>=o), prima=u.filter(e=>e.data_fine<o), dopo=u.filter(e=>e.data_inizio>o);
   const parti=[];
-  if(oggiT.length) parti.push('📍 <b>Oggi</b>: '+oggiT.map(t=>`<b>${sede(t)}</b> ${hm(t.ora_inizio)}–${hm(t.ora_fine)}`).join(', '));
-  else if(prima.length){ const t=prima[prima.length-1]; parti.push(`📍 Ultimo turno a <b>${sede(t)}</b> (${gb(t.data)})`); }
-  else parti.push('📍 Nessun turno negli ultimi 3 mesi');
-  if(dopo.length) parti.push(`Prossimo: <b>${sede(dopo[0])}</b>, ${gb(dopo[0].data)} ${hm(dopo[0].ora_inizio)}`);
+  if(ora.length) parti.push('📍 Ora a '+ora.map(e=>'<b>'+esc(nomeSedeEv(e))+'</b>'+(centraleDi(e)===pid?' (centrale)':'')+' fino a '+giornoBreve(e.data_fine)).join(' e a '));
+  else if(prima.length){ const e=prima.sort((a,b)=>a.data_fine.localeCompare(b.data_fine))[prima.length-1]; parti.push(`📍 Ultimo evento: <b>${esc(nomeSedeEv(e))}</b> (fino a ${giornoBreve(e.data_fine)})`); }
+  else parti.push('📍 Nessun evento negli ultimi 3 mesi');
+  if(dopo.length) parti.push(`Prossimo: <b>${esc(nomeSedeEv(dopo[0]))}</b> dal ${giornoBreve(dopo[0].data_inizio)}`);
   return parti.join(' · ');
 }
 function vistaPostazioni(){
@@ -3286,63 +3293,41 @@ function vistaPostazioni(){
     let h='<div class="barra"><span class="spazio"></span><button class="btn pri" onclick="formPostazione()">Nuova postazione</button></div>';
     if(!S.postazioni.length) h+='<div class="vuoto">Nessuna postazione. Aggiungi la prima.</div>';
     h+='<div class="lista">'+S.postazioni.map(p=>{
-      const pc=(p.pc||[]).filter(x=>x.marca), centr=pc.find(x=>x.centrale);
-      const rete=[['cavo_lan','cavo LAN'],['adattatore_lan','adattatore LAN'],['switch_lan','switch']].map(([k,l])=>(p[k]?'✓ ':'✗ ')+l).join(' · ');
+      const sacca=[['cavo_lan','cavo LAN'],['adattatore_lan','adattatore LAN'],['switch_lan','switch LAN']].map(([k,l])=>(p[k]?'✓ ':'✗ ')+l).join(' · ');
       return `<div class="riga ${p.attiva?'':'off'}" style="align-items:flex-start">
         <b>${esc(p.nome)}</b>${pallCond(p.condizione)}${p.attiva?'':'<span class="tag">non attiva</span>'}
         <span class="spazio" style="flex:1"></span><button class="btn pic" onclick="formPostazione('${p.id}')">Modifica</button>
         <div class="info" style="flex-basis:100%">
-          🖨 ${p.stampante?esc(p.stampante):'stampante non indicata'}<br>
-          🖥 ${monitorDi(p).length?monitorDi(p).map(esc).join(', '):'nessun monitor indicato'}<br>
-          💻 ${pc.length?pc.map(x=>esc(x.marca)+(x.centrale?' <b>(centrale)</b>':'')).join(', '):'nessun PC indicato'}${pc.length>1&&!centr?' · <span style="color:var(--warn)">manca il centrale</span>':''}<br>
-          ${rete}${p.note?'<br>'+esc(p.note):''}<br>${dovePost(p.id)}</div></div>`;
+          💻 ${p.pc_modello?esc(p.pc_modello):'PC non indicato'} · 🖥 ${p.monitor?esc(p.monitor):'monitor non indicato'} · 🖨 ${p.stampante?esc(p.stampante):'stampante non indicata'}<br>
+          🎒 Sacca cavi: ${sacca}${p.note?'<br>'+esc(p.note):''}<br>${dovePost(p.id)}</div></div>`;
     }).join('')+'</div>';
     m.innerHTML=h;
   };
   disegnaLista();
   caricaUsoPostazioni().then(()=>{ if(S.tab==='postazioni' && !document.querySelector('dialog[open]')) disegnaLista(); });
 }
-function rigaPc(x){
-  return `<div class="pc-r" style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
-    <input name="pc_marca" value="${esc(x?.marca)}" placeholder="es. Lenovo ThinkPad T14" style="flex:1">
-    <label class="spunta" style="margin:0;white-space:nowrap"><input type="radio" name="pc_centrale" ${x?.centrale?'checked':''}> centrale</label>
-    <button type="button" class="btn pic del" aria-label="Togli PC" onclick="this.parentNode.remove()">×</button></div>`;
-}
-function rigaMonitor(m){
-  return `<div class="mon-r" style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
-    <input name="mon_modello" value="${esc(m)}" placeholder="es. Samsung 24&quot; touch" style="flex:1">
-    <button type="button" class="btn pic del" aria-label="Togli monitor" onclick="this.parentNode.remove()">×</button></div>`;
-}
 function formPostazione(id){
   const p = id ? postazioneById(id) : null;
-  const pc = p && (p.pc||[]).length ? p.pc : [{marca:'',centrale:true}];
-  const mon = monitorDi(p).length ? monitorDi(p) : [''];
   const cond = p ? (p.condizione||4) : 4;
   apriDialog(p?'Modifica postazione':'Nuova postazione', `
     <label class="campo"><span>Nome</span><input name="nome" value="${esc(p?.nome)}" placeholder="es. Postazione 1" required></label>
+    <label class="campo"><span>PC (marca e modello)</span><input name="pc_modello" value="${esc(p?.pc_modello)}" placeholder="es. Lenovo ThinkPad T14"></label>
+    <label class="campo"><span>Monitor (tipo / modello)</span><input name="monitor" value="${esc(p?.monitor)}" placeholder="es. Samsung 24&quot; touch"></label>
     <label class="campo"><span>Stampante (tipo / modello)</span><input name="stampante" value="${esc(p?.stampante)}" placeholder="es. DNP DS620"></label>
-    <div class="campo"><span>Monitor (tipo / modello)</span>
-      <div id="mon-lista">${mon.map(rigaMonitor).join('')}</div>
-      <button type="button" class="btn pic" onclick="document.getElementById('mon-lista').insertAdjacentHTML('beforeend', rigaMonitor(''))">+ Aggiungi monitor</button></div>
-    <div class="campo"><span>PC (marca e modello) · segna quale è il centrale</span>
-      <div id="pc-lista">${pc.map(rigaPc).join('')}</div>
-      <button type="button" class="btn pic" onclick="document.getElementById('pc-lista').insertAdjacentHTML('beforeend', rigaPc())">+ Aggiungi PC</button></div>
-    <p class="note" style="margin:4px 0 6px"><b>Rete</b></p>
+    <p class="note" style="margin:4px 0 6px"><b>Sacca cavi</b> · cosa contiene</p>
     <label class="spunta"><input type="checkbox" name="cavo_lan" ${p?.cavo_lan?'checked':''}> Cavo LAN</label>
     <label class="spunta"><input type="checkbox" name="adattatore_lan" ${p?.adattatore_lan?'checked':''}> Adattatore LAN</label>
     <label class="spunta"><input type="checkbox" name="switch_lan" ${p?.switch_lan?'checked':''}> Switch LAN</label>
     <label class="campo"><span>Condizione (1–5)</span><select name="condizione" onchange="this.parentNode.nextElementSibling.textContent=CONDIZIONE[this.value][1]">${[5,4,3,2,1].map(n=>`<option value="${n}" ${cond===n?'selected':''}>${'●'.repeat(n)}${'○'.repeat(5-n)}  ${n} · ${CONDIZIONE[n][0]}</option>`).join('')}</select></label>
     <p class="note" style="margin:-4px 0 12px">${esc(CONDIZIONE[cond][1])}</p>
     <label class="campo"><span>Note</span><textarea name="note" rows="2" placeholder="es. il monitor ha un pixel bruciato, manca la custodia">${esc(p?.note)}</textarea></label>
-    <label class="spunta"><input type="checkbox" name="attiva" ${!p||p.attiva?'checked':''}> Attiva (si può assegnare alle squadre)</label>
+    <label class="spunta"><input type="checkbox" name="attiva" ${!p||p.attiva?'checked':''}> Attiva (si può assegnare agli eventi)</label>
     ${p?`<button type="button" class="btn pic del" onclick="eliminaPostazione('${p.id}')">Elimina postazione</button>`:''}`,
   async f=>{
-    const pcs=[...f.querySelectorAll('.pc-r')].map(r=>({ marca:r.querySelector('[name=pc_marca]').value.trim(), centrale:r.querySelector('[name=pc_centrale]').checked })).filter(x=>x.marca);
-    if(pcs.length===1) pcs[0].centrale=true;   // con un solo PC è lui il centrale
-    const monitors=[...f.querySelectorAll('[name=mon_modello]')].map(x=>x.value.trim()).filter(Boolean).map(modello=>({modello}));
-    const rec={ nome:f.nome.value.trim().replace(/\s+/g,' '), stampante:f.stampante.value.trim()||null, monitors, pc:pcs,
+    const t=x=>x.value.trim()||null;
+    const rec={ nome:f.nome.value.trim().replace(/\s+/g,' '), pc_modello:t(f.pc_modello), monitor:t(f.monitor), stampante:t(f.stampante),
       cavo_lan:f.cavo_lan.checked, adattatore_lan:f.adattatore_lan.checked, switch_lan:f.switch_lan.checked,
-      condizione:+f.condizione.value, note:f.note.value.trim()||null, attiva:f.attiva.checked };
+      condizione:+f.condizione.value, note:t(f.note), attiva:f.attiva.checked };
     const r = p ? await sb.from('tp_postazioni').update(rec).eq('id',p.id) : await sb.from('tp_postazioni').insert(rec);
     if(errore(r.error)) return false;
     toast('Postazione salvata.'); await caricaTutto();
@@ -3350,43 +3335,51 @@ function formPostazione(id){
 }
 async function eliminaPostazione(id){
   const p=postazioneById(id);
-  if(!confirm('Eliminare '+p.nome+'? Se è assegnata a qualche turno, sparisce anche da lì. Se vuoi solo non usarla più, togli la spunta “Attiva”.')) return;
+  if(!confirm('Eliminare '+p.nome+'? Se è assegnata a qualche evento, sparisce anche da lì. Se vuoi solo non usarla più, togli la spunta “Attiva”.')) return;
   if(errore((await sb.from('tp_postazioni').delete().eq('id',id)).error)) return;
+  // la toglie anche dagli eventi che la avevano
+  const ev=await sb.from('tp_eventi').select('id,postazioni').contains('postazioni',[id]);
+  if(!ev.error) for(const e of ev.data) await sb.from('tp_eventi').update({postazioni:e.postazioni.filter(x=>x!==id)}).eq('id',e.id);
   chiudiDialog(); toast('Postazione eliminata.'); caricaTutto();
 }
-// riga nella squadra (dettaglio del turno e finestra del giorno): quali postazioni ha la squadra
+// riga sotto la squadra (dettaglio del turno e finestra del giorno): le postazioni dell'evento di quel turno
 function rigaPostTurno(t, giorno){
-  if(S.postMancanti || t.annullato) return '';
-  const nomi=nomiPost(t);
-  return `<div class="gca" style="margin-top:6px;align-items:center"><span class="note">🖨 Postazione: ${nomi.length?'<b>'+nomi.map(esc).join(', ')+'</b>':'<span style="color:var(--warn)">non assegnata</span>'}</span>
-    <button type="button" class="btn pic" onclick="formPostTurno('${t.id}'${giorno?`,'${giorno}'`:''})">${nomi.length?'Cambia':'Assegna postazione'}</button></div>`;
+  if(S.postMancanti || t.annullato || !t.evento_id) return '';
+  const e=eventoById(t.evento_id); if(!e) return '';
+  const n=postDiEvento(e).length;
+  return `<div class="gca" style="margin-top:6px;align-items:center"><span class="note">🖨 Postazioni dell'evento: ${n?testoPostEvento(e):'<span style="color:var(--warn)">nessuna</span>'}</span>
+    <button type="button" class="btn pic" onclick="formPostEvento('${e.id}'${giorno?`,'${giorno}'`:''})">${n?'Cambia':'Assegna postazioni'}</button></div>`;
 }
-// finestra per scegliere le postazioni della squadra di un turno
-function formPostTurno(tid, giorno){
-  const t=S.turni.find(x=>x.id===tid); if(!t) return;
-  const sel=postDiTurno(t), p=piscinaById(t.piscina_id)||{nome:'?'};
-  const lista=S.postazioni.filter(x=>x.attiva || sel.includes(x.id));
-  const altriEv = t.evento_id ? S.turni.filter(x=>x.evento_id===t.evento_id && x.id!==t.id && x.data>=t.data && !x.annullato).length : 0;
+function eventoById(id){ return (S.eventi||[]).find(e=>e.id===id); }
+// finestra per scegliere le postazioni di un evento e quale è la centrale
+async function formPostEvento(eid, giorno){
+  const e=eventoById(eid); if(!e) return;
   const tornaGiorno = giorno && document.getElementById('gc') ? giorno : null;
-  apriDialog('Postazione · '+p.nome+', '+nomeGiorno(t.data)+' '+hm(t.ora_inizio)+'–'+hm(t.ora_fine), `
-    ${lista.length ? lista.map(x=>{ const alt=postAltrove(x.id,t);
-      return `<label class="spunta" style="align-items:flex-start"><input type="checkbox" name="post" value="${x.id}" ${sel.includes(x.id)?'checked':''}>
+  if(!S.usoPost) await caricaUsoPostazioni();
+  const sel=postDiEvento(e), c=centraleDi(e);
+  const lista=S.postazioni.filter(x=>x.attiva || sel.includes(x.id));
+  apriDialog('Postazioni · '+nomeSedeEv(e), `
+    <p class="note" style="margin:0 0 10px">${esc(periodoEvento(e))}. Spunta le postazioni che vanno all'evento e segna quale è la <b>centrale</b>.</p>
+    ${lista.length ? lista.map(x=>{ const alt=postAltroveEv(x.id,e);
+      return `<div class="spunta" style="align-items:flex-start;justify-content:space-between;gap:10px">
+        <label style="display:flex;gap:8px;align-items:flex-start;flex:1"><input type="checkbox" name="post" value="${x.id}" ${sel.includes(x.id)?'checked':''} style="width:18px;height:18px">
         <span><b>${esc(x.nome)}</b> ${pallCond(x.condizione)}${x.attiva?'':' <span class="tag">non attiva</span>'}
-        ${alt?`<br><span class="note" style="color:var(--warn)">⚠ Alla stessa ora è già a ${esc((piscinaById(alt.piscina_id)||{nome:'?'}).nome)} (${hm(alt.ora_inizio)}–${hm(alt.ora_fine)})</span>`:''}
-        ${x.condizione<=2?`<br><span class="note" style="color:var(--warn)">${esc(CONDIZIONE[x.condizione][1])}</span>`:''}</span></label>`; }).join('')
-      : '<div class="vuoto">Nessuna postazione attiva. Aggiungila nella scheda Postazioni.</div>'}
-    ${t.evento_id?`<label class="spunta" style="margin-top:12px"><input type="checkbox" name="tutto_evento"> Uguale per tutti i turni successivi di questo evento</label>
-      <p class="note" style="margin:-4px 0 12px">Vale per i turni di questo evento da questo giorno in poi, anche nei mesi dopo${altriEv?'':' (in questo mese non ce ne sono altri)'}.</p>`:''}`,
+        <br><span class="note">${[x.pc_modello,x.monitor,x.stampante].filter(Boolean).map(esc).join(' · ')||'attrezzatura non indicata'}</span>
+        ${alt?`<br><span class="note" style="color:var(--warn)">⚠ Nelle stesse date è già a ${esc(nomeSedeEv(alt))} (${esc(periodoEvento(alt))})</span>`:''}
+        ${x.condizione<=2?`<br><span class="note" style="color:var(--warn)">${esc(CONDIZIONE[x.condizione][1])}</span>`:''}</span></label>
+        <label style="display:flex;gap:6px;align-items:center;white-space:nowrap;font-weight:500"><input type="radio" name="centrale" value="${x.id}" ${c===x.id?'checked':''} style="width:18px;height:18px"> centrale</label></div>`; }).join('')
+      : '<div class="vuoto">Nessuna postazione attiva. Aggiungila nella scheda Postazioni.</div>'}`,
   async f=>{
     const ids=[...f.querySelectorAll('[name=post]:checked')].map(x=>x.value);
-    const conf=ids.map(id=>postAltrove(id,t)&&postazioneById(id)).filter(Boolean);
-    if(conf.length && !confirm(conf.map(x=>x.nome).join(', ')+(conf.length===1?' è':' sono')+' già in un altro turno alla stessa ora. Assegnare lo stesso?')) return false;
-    const q = f.tutto_evento?.checked
-      ? sb.from('tp_turni').update({postazioni:ids}).eq('evento_id',t.evento_id).gte('data',t.data).eq('annullato',false)
-      : sb.from('tp_turni').update({postazioni:ids}).eq('id',t.id);
-    if(errore((await q).error)) return false;
-    toast(ids.length?'Postazione assegnata.':'Postazione tolta.');
-    await caricaMese();
+    let cen=f.querySelector('[name=centrale]:checked')?.value||null;
+    if(cen && !ids.includes(cen)) ids.push(cen);           // segnata come centrale = va all'evento
+    if(ids.length===1) cen=ids[0];                         // con una sola postazione è lei la centrale
+    if(ids.length>1 && !cen && !confirm('Non hai segnato quale postazione è la centrale. Salvare lo stesso?')) return false;
+    const conf=ids.map(id=>postAltroveEv(id,e)&&postazioneById(id)).filter(Boolean);
+    if(conf.length && !confirm(conf.map(x=>x.nome).join(', ')+(conf.length===1?' è':' sono')+' già in un altro evento nelle stesse date. Assegnare lo stesso?')) return false;
+    if(errore((await sb.from('tp_eventi').update({postazioni:ids, postazione_centrale:cen}).eq('id',e.id)).error)) return false;
+    toast(ids.length?'Postazioni dell\'evento salvate.':'Postazioni tolte dall\'evento.');
+    S.usoPost=null; await caricaMese();
     if(tornaGiorno) document.getElementById('dlg').dataset.dopo='giorno:'+tornaGiorno; else disegna();
   }, 'Salva');
   if(tornaGiorno) document.getElementById('dlg').dataset.dopo='giorno:'+tornaGiorno;
