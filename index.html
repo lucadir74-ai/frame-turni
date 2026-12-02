@@ -3240,15 +3240,16 @@ async function eliminaPiscina(id){
 }
 
 // ---------- POSTAZIONI ----------
-// stato di usura in 5 gradini, dal nuovo al da riparare
-const USURA={1:['Nuova','Mai usata o quasi, nessun segno'],2:['Buona','Funziona bene, segni di uso leggeri'],
-  3:['Usata','Funziona, ma si vede che ha lavorato (graffi, cavi segnati)'],4:['Usurata','Qualche problema o pezzo da controllare prima di partire'],
-  5:['Da riparare','Non affidabile: va riparata o sostituita prima di usarla']};
-function tagUsura(n){
-  const u=USURA[n]; if(!u) return '';
-  const col = n<=2 ? 'var(--ok)' : n===4 ? 'var(--warn)' : n===5 ? 'var(--red)' : '';
-  return `<span class="tag" style="${col?'color:'+col+';border-color:'+col:''}" title="${esc(u[1])}">Usura ${n}/5 · ${u[0]}</span>`;
+// condizione della postazione: pallini da 1 a 5, come l'importanza delle sedi (5 = ottima)
+const CONDIZIONE={5:['Ottima','Come nuova, nessun problema'],4:['Buona','Funziona bene, segni di uso leggeri'],
+  3:['Discreta','Funziona, ma si vede che ha lavorato (graffi, cavi segnati)'],2:['Da controllare','Qualche problema o pezzo da verificare prima di partire'],
+  1:['Da riparare','Non affidabile: va riparata o sostituita prima di usarla']};
+function pallCond(n){
+  const c=CONDIZIONE[n]; if(!c) return '';
+  return '<span class="imp" title="Condizione '+n+' su 5: '+esc(c[0])+' — '+esc(c[1])+'">'+[1,2,3,4,5].map(i=>'<i class="'+(i<=n?'on':'')+'"></i>').join('')+'</span>'
+    + (n<=2 ? ` <span class="tag" style="color:${n===1?'var(--red)':'var(--warn)'};border-color:currentColor">${esc(c[0])}</span>` : '');
 }
+function monitorDi(p){ return (p&&Array.isArray(p.monitors)?p.monitors:[]).map(x=>x&&x.modello).filter(Boolean); }
 function postazioneById(id){ return (S.postazioni||[]).find(p=>p.id===id); }
 function postDiTurno(t){ return t && Array.isArray(t.postazioni) ? t.postazioni : []; }
 function nomiPost(t){ return postDiTurno(t).map(id=>(postazioneById(id)||{nome:'?'}).nome); }
@@ -3288,10 +3289,11 @@ function vistaPostazioni(){
       const pc=(p.pc||[]).filter(x=>x.marca), centr=pc.find(x=>x.centrale);
       const rete=[['cavo_lan','cavo LAN'],['adattatore_lan','adattatore LAN'],['switch_lan','switch']].map(([k,l])=>(p[k]?'✓ ':'✗ ')+l).join(' · ');
       return `<div class="riga ${p.attiva?'':'off'}" style="align-items:flex-start">
-        <b>${esc(p.nome)}</b>${tagUsura(p.usura)}${p.attiva?'':'<span class="tag">non attiva</span>'}
+        <b>${esc(p.nome)}</b>${pallCond(p.condizione)}${p.attiva?'':'<span class="tag">non attiva</span>'}
         <span class="spazio" style="flex:1"></span><button class="btn pic" onclick="formPostazione('${p.id}')">Modifica</button>
         <div class="info" style="flex-basis:100%">
-          ${[p.stampante?'🖨 '+esc(p.stampante):'', p.monitor?'🖥 '+esc(p.monitor):''].filter(Boolean).join(' · ')||'<span class="note">Stampante e monitor non indicati</span>'}<br>
+          🖨 ${p.stampante?esc(p.stampante):'stampante non indicata'}<br>
+          🖥 ${monitorDi(p).length?monitorDi(p).map(esc).join(', '):'nessun monitor indicato'}<br>
           💻 ${pc.length?pc.map(x=>esc(x.marca)+(x.centrale?' <b>(centrale)</b>':'')).join(', '):'nessun PC indicato'}${pc.length>1&&!centr?' · <span style="color:var(--warn)">manca il centrale</span>':''}<br>
           ${rete}${p.note?'<br>'+esc(p.note):''}<br>${dovePost(p.id)}</div></div>`;
     }).join('')+'</div>';
@@ -3306,13 +3308,22 @@ function rigaPc(x){
     <label class="spunta" style="margin:0;white-space:nowrap"><input type="radio" name="pc_centrale" ${x?.centrale?'checked':''}> centrale</label>
     <button type="button" class="btn pic del" aria-label="Togli PC" onclick="this.parentNode.remove()">×</button></div>`;
 }
+function rigaMonitor(m){
+  return `<div class="mon-r" style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
+    <input name="mon_modello" value="${esc(m)}" placeholder="es. Samsung 24&quot; touch" style="flex:1">
+    <button type="button" class="btn pic del" aria-label="Togli monitor" onclick="this.parentNode.remove()">×</button></div>`;
+}
 function formPostazione(id){
   const p = id ? postazioneById(id) : null;
   const pc = p && (p.pc||[]).length ? p.pc : [{marca:'',centrale:true}];
+  const mon = monitorDi(p).length ? monitorDi(p) : [''];
+  const cond = p ? (p.condizione||4) : 4;
   apriDialog(p?'Modifica postazione':'Nuova postazione', `
     <label class="campo"><span>Nome</span><input name="nome" value="${esc(p?.nome)}" placeholder="es. Postazione 1" required></label>
     <label class="campo"><span>Stampante (tipo / modello)</span><input name="stampante" value="${esc(p?.stampante)}" placeholder="es. DNP DS620"></label>
-    <label class="campo"><span>Monitor (tipo / modello)</span><input name="monitor" value="${esc(p?.monitor)}" placeholder="es. Samsung 24&quot; touch"></label>
+    <div class="campo"><span>Monitor (tipo / modello)</span>
+      <div id="mon-lista">${mon.map(rigaMonitor).join('')}</div>
+      <button type="button" class="btn pic" onclick="document.getElementById('mon-lista').insertAdjacentHTML('beforeend', rigaMonitor(''))">+ Aggiungi monitor</button></div>
     <div class="campo"><span>PC (marca e modello) · segna quale è il centrale</span>
       <div id="pc-lista">${pc.map(rigaPc).join('')}</div>
       <button type="button" class="btn pic" onclick="document.getElementById('pc-lista').insertAdjacentHTML('beforeend', rigaPc())">+ Aggiungi PC</button></div>
@@ -3320,17 +3331,18 @@ function formPostazione(id){
     <label class="spunta"><input type="checkbox" name="cavo_lan" ${p?.cavo_lan?'checked':''}> Cavo LAN</label>
     <label class="spunta"><input type="checkbox" name="adattatore_lan" ${p?.adattatore_lan?'checked':''}> Adattatore LAN</label>
     <label class="spunta"><input type="checkbox" name="switch_lan" ${p?.switch_lan?'checked':''}> Switch LAN</label>
-    <label class="campo"><span>Usura</span><select name="usura" onchange="this.parentNode.nextElementSibling.textContent=USURA[this.value][1]">${[1,2,3,4,5].map(n=>`<option value="${n}" ${(p?p.usura:2)===n?'selected':''}>${n} · ${USURA[n][0]}</option>`).join('')}</select></label>
-    <p class="note" style="margin:-4px 0 12px">${esc(USURA[p?p.usura:2][1])}</p>
+    <label class="campo"><span>Condizione (1–5)</span><select name="condizione" onchange="this.parentNode.nextElementSibling.textContent=CONDIZIONE[this.value][1]">${[5,4,3,2,1].map(n=>`<option value="${n}" ${cond===n?'selected':''}>${'●'.repeat(n)}${'○'.repeat(5-n)}  ${n} · ${CONDIZIONE[n][0]}</option>`).join('')}</select></label>
+    <p class="note" style="margin:-4px 0 12px">${esc(CONDIZIONE[cond][1])}</p>
     <label class="campo"><span>Note</span><textarea name="note" rows="2" placeholder="es. il monitor ha un pixel bruciato, manca la custodia">${esc(p?.note)}</textarea></label>
     <label class="spunta"><input type="checkbox" name="attiva" ${!p||p.attiva?'checked':''}> Attiva (si può assegnare alle squadre)</label>
     ${p?`<button type="button" class="btn pic del" onclick="eliminaPostazione('${p.id}')">Elimina postazione</button>`:''}`,
   async f=>{
     const pcs=[...f.querySelectorAll('.pc-r')].map(r=>({ marca:r.querySelector('[name=pc_marca]').value.trim(), centrale:r.querySelector('[name=pc_centrale]').checked })).filter(x=>x.marca);
     if(pcs.length===1) pcs[0].centrale=true;   // con un solo PC è lui il centrale
-    const rec={ nome:f.nome.value.trim().replace(/\s+/g,' '), stampante:f.stampante.value.trim()||null, monitor:f.monitor.value.trim()||null, pc:pcs,
+    const monitors=[...f.querySelectorAll('[name=mon_modello]')].map(x=>x.value.trim()).filter(Boolean).map(modello=>({modello}));
+    const rec={ nome:f.nome.value.trim().replace(/\s+/g,' '), stampante:f.stampante.value.trim()||null, monitors, pc:pcs,
       cavo_lan:f.cavo_lan.checked, adattatore_lan:f.adattatore_lan.checked, switch_lan:f.switch_lan.checked,
-      usura:+f.usura.value, note:f.note.value.trim()||null, attiva:f.attiva.checked };
+      condizione:+f.condizione.value, note:f.note.value.trim()||null, attiva:f.attiva.checked };
     const r = p ? await sb.from('tp_postazioni').update(rec).eq('id',p.id) : await sb.from('tp_postazioni').insert(rec);
     if(errore(r.error)) return false;
     toast('Postazione salvata.'); await caricaTutto();
@@ -3359,9 +3371,9 @@ function formPostTurno(tid, giorno){
   apriDialog('Postazione · '+p.nome+', '+nomeGiorno(t.data)+' '+hm(t.ora_inizio)+'–'+hm(t.ora_fine), `
     ${lista.length ? lista.map(x=>{ const alt=postAltrove(x.id,t);
       return `<label class="spunta" style="align-items:flex-start"><input type="checkbox" name="post" value="${x.id}" ${sel.includes(x.id)?'checked':''}>
-        <span><b>${esc(x.nome)}</b> ${tagUsura(x.usura)}${x.attiva?'':' <span class="tag">non attiva</span>'}
+        <span><b>${esc(x.nome)}</b> ${pallCond(x.condizione)}${x.attiva?'':' <span class="tag">non attiva</span>'}
         ${alt?`<br><span class="note" style="color:var(--warn)">⚠ Alla stessa ora è già a ${esc((piscinaById(alt.piscina_id)||{nome:'?'}).nome)} (${hm(alt.ora_inizio)}–${hm(alt.ora_fine)})</span>`:''}
-        ${x.usura>=4?`<br><span class="note" style="color:var(--warn)">${esc(USURA[x.usura][1])}</span>`:''}</span></label>`; }).join('')
+        ${x.condizione<=2?`<br><span class="note" style="color:var(--warn)">${esc(CONDIZIONE[x.condizione][1])}</span>`:''}</span></label>`; }).join('')
       : '<div class="vuoto">Nessuna postazione attiva. Aggiungila nella scheda Postazioni.</div>'}
     ${t.evento_id?`<label class="spunta" style="margin-top:12px"><input type="checkbox" name="tutto_evento"> Uguale per tutti i turni successivi di questo evento</label>
       <p class="note" style="margin:-4px 0 12px">Vale per i turni di questo evento da questo giorno in poi, anche nei mesi dopo${altriEv?'':' (in questo mese non ce ne sono altri)'}.</p>`:''}`,
