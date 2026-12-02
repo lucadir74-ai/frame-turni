@@ -3,7 +3,7 @@
 -- (anche se avevi già eseguito una versione precedente: sposta i dati vecchi nelle colonne nuove).
 --
 -- Una postazione = 1 PC, 1 monitor, 1 stampante e una sacca di cavi.
--- Le postazioni si assegnano all'EVENTO (una o più), e tra quelle dell'evento se ne sceglie una centrale.
+-- Le postazioni si assegnano all'EVENTO (una o più). Se una postazione è la centrale si segna nella sua scheda.
 -- Non cambia nulla nel calendario dei ragazzi.
 
 create table if not exists public.tp_postazioni (
@@ -17,6 +17,7 @@ create table if not exists public.tp_postazioni (
   switch_lan boolean not null default false,
   condizione smallint not null default 4 check (condizione between 1 and 5),  -- pallini come l'importanza delle sedi: 5 ottima … 1 da riparare
   note text,
+  centrale boolean not null default false,
   attiva boolean not null default true,
   creato timestamptz not null default now()
 );
@@ -26,13 +27,21 @@ alter table public.tp_postazioni add column if not exists monitor text;
 alter table public.tp_postazioni add column if not exists condizione smallint not null default 4;
 alter table public.tp_postazioni alter column stampante set default 'DNP-DS620';   -- stampante di base, si può cambiare
 
--- postazioni dell'evento e quale è la centrale
+-- "centrale" è una caratteristica della postazione (il suo PC fa da centrale)
+alter table public.tp_postazioni add column if not exists centrale boolean not null default false;
+
+-- postazioni dell'evento
 alter table public.tp_eventi add column if not exists postazioni uuid[] not null default '{}';
-alter table public.tp_eventi add column if not exists postazione_centrale uuid references public.tp_postazioni(id) on delete set null;
 
 -- dalle versioni precedenti: sposta i dati e toglie le colonne che non servono più
 do $$
 begin
+  -- la centrale si sceglieva sull'evento: ora la spunta va sulla postazione
+  if exists (select 1 from information_schema.columns where table_schema='public' and table_name='tp_eventi' and column_name='postazione_centrale') then
+    execute $q$update public.tp_postazioni set centrale = true
+               where id in (select postazione_centrale from public.tp_eventi where postazione_centrale is not null)$q$;
+    execute 'alter table public.tp_eventi drop column postazione_centrale';
+  end if;
   -- PC: era un elenco, ora uno solo (si tiene il centrale, o il primo)
   if exists (select 1 from information_schema.columns where table_schema='public' and table_name='tp_postazioni' and column_name='pc' and data_type='jsonb') then
     execute $q$update public.tp_postazioni set pc_modello = coalesce(
