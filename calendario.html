@@ -36,6 +36,10 @@ main{max-width:640px;margin:0 auto;padding:16px}
 .giorno h2{font:700 1.1rem var(--fc);margin:0 0 6px;text-transform:capitalize}
 .pisc{font-size:.92rem;margin:2px 0}
 .pisc b{font-weight:600}
+/* nome della sede sulla scheda del turno: grande e ben visibile */
+.giorno .pisc{margin:4px 0 6px}
+.giorno .pisc b{display:block;font:700 1.45rem/1.2 var(--fc);color:var(--water)}
+.giorno .pisc .ore{font-size:1rem;font-weight:600;color:var(--ink)}
 .pisc .ore{color:var(--muted);font-variant-numeric:tabular-nums}
 .indir{font-size:.9rem;margin:2px 0}
 .indir a{color:inherit}
@@ -346,11 +350,6 @@ function posti(t){ const p=[]; if(t.fotografi) p.push(t.fotografi+' foto'); if(t
 
 // niente più conferma da dare: i turni si segnano come visualizzati da soli (segnaVisti)
 // ...al suo posto, in alto, l'avviso dei report incassi ancora da inviare
-function avvisoConferma(){
-  const da=S.tutti.filter(t=>S.incMiei?.[t.id] && !S.incMiei[t.id].inviato_il);
-  if(!da.length) return '';
-  return `<div class="daconf"><span>${da.length===1?'Devi ancora inviare gli incassi di <b>'+esc(da[0].piscina)+'</b>, '+nomeGiorno(da[0].data)+'.':'Devi ancora inviare gli incassi di <b>'+da.length+' turni</b>.'}</span><button onclick="${da.length===1?`apriIncassi('${da[0].id}')`:"S.mieiTipo='turni';applicaAmbito();vai('miei')"}">${da.length===1?'Inserisci incassi':'Vedi'}</button></div>`;
-}
 
 // "I miei turni" ha solo due tasti: Turni (dove sono in squadra) e Disponibilità (dove mi sono candidato e non sono ancora in squadra).
 // Vale per tutti gli eventi insieme: niente "Tutte" né un tasto per ogni sede.
@@ -362,7 +361,6 @@ function vistaTurni(){
                                       : (inSquadra(t) && (t.data>=o || S.incMiei?.[t.id])));
   lista=[...lista].sort((x,y)=>x.data.localeCompare(y.data)||hm(x.ora_inizio).localeCompare(hm(y.ora_inizio)));
   let h = `<div class="ambiti"><button aria-current="${!disp}" onclick="tipoMiei('turni')">Turni</button><button aria-current="${disp}" onclick="tipoMiei('disp')">Disponibilità</button></div>`
-    + avvisoConferma()
     + (disp ? '<p class="intro">Dove ti sei dato disponibile da oggi in poi e la squadra non ti ha ancora assegnato.</p>'
             : '<p class="intro">I turni in cui sei in squadra. Qui trovi anche il tasto per inserire gli incassi del turno.</p>');
   if(!lista.length){ m.innerHTML=h+'<div class="vuoto">'+(disp?'Non hai disponibilità in attesa. Per darle tocca i turni nel Calendario.':'Al momento non sei in squadra in nessun turno.')+'</div>'; return; }
@@ -556,7 +554,7 @@ function vistaCal(){
   const [y,mm]=S.mese.split('-').map(Number);
   const nomeM=new Date(y,mm-1,1).toLocaleDateString('it-IT',{month:'long',year:'numeric'});
   const sedi=[]; S.turni.filter(t=>t.data.slice(0,7)===S.mese).forEach(t=>{ if(!sedi.some(x=>x.n===t.piscina)) sedi.push({n:t.piscina,c:coloreT(t)}); });
-  let h=tastiAmbito()+avvisoConferma()+`<div class="mesebar"><button onclick="cambiaMeseCal(-1)" ${S.mese<=mesi[0]?'disabled':''} aria-label="Mese precedente">‹</button><h2>${nomeM}</h2><button onclick="cambiaMeseCal(1)" ${S.mese>=mesi[mesi.length-1]?'disabled':''} aria-label="Mese successivo">›</button></div>`;
+  let h=tastiAmbito()+`<div class="mesebar"><button onclick="cambiaMeseCal(-1)" ${S.mese<=mesi[0]?'disabled':''} aria-label="Mese precedente">‹</button><h2>${nomeM}</h2><button onclick="cambiaMeseCal(1)" ${S.mese>=mesi[mesi.length-1]?'disabled':''} aria-label="Mese successivo">›</button></div>`;
   h+='<div class="legenda">'+sedi.map(x=>`<span><i style="background:${x.c}"></i>${esc(x.n)}</span>`).join('')+'<span style="color:var(--muted)">'+['M = mattina','P = pomeriggio','G = tutto il giorno'].filter(x=>S.turni.some(t=>t.data.slice(0,7)===S.mese && fasciaDi(t)===x[0])).join(' · ')+'</span></div>';
   h+='<div class="cal">'+['L','M','M','G','V','S','D'].map(x=>`<div class="wd">${x}</div>`).join('');
   const primo=new Date(y,mm-1,1), ult=new Date(y,mm,0).getDate(), vuoti=(primo.getDay()+6)%7, oggi=oggiStr();
