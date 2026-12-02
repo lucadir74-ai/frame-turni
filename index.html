@@ -854,32 +854,44 @@ function cardTurno(t){
           </div></div>`;
 }
 
-// scelta "mattina + pomeriggio" oppure "tutto il giorno", con i rispettivi orari (usata in Nuovo evento e Modifica evento)
+// quali turni ci sono ogni giorno (usata in Nuovo evento e Modifica evento):
+//   m = solo mattina · p = solo pomeriggio · mp = mattina e pomeriggio (due turni) · giorno = tutto il giorno (un turno unico)
+// Nel database restano due modalità: 'giorno' oppure 'mp' (mattina e/o pomeriggio, con l'altra metà vuota se non c'è).
+function modoReale(scelta){ return scelta==='giorno' ? 'giorno' : 'mp'; }
+function sceltaDa(modo, fe){ return modo==='giorno' ? 'giorno' : fe.M && fe.P ? 'mp' : fe.P ? 'p' : 'm'; }
 function campiModalita(modo, fe){
+  const s=sceltaDa(modo, fe);
   const g=fe.G || [fe.M?fe.M[0]:'10:00', fe.P?fe.P[1]:'20:00'];
-  const mostra=m=>modo===m?'':'style="display:none"';
-  return `<label class="campo"><span>Come sono i turni</span><select name="modo" onchange="for(const x of this.form.querySelectorAll('[data-modo]')) x.style.display = x.dataset.modo===this.value?'':'none'">
-      <option value="mp" ${modo==='mp'?'selected':''}>Mattina + pomeriggio (due turni al giorno)</option>
-      <option value="giorno" ${modo==='giorno'?'selected':''}>Tutto il giorno (un turno unico)</option></select></label>
-    <div data-modo="mp" ${mostra('mp')}>
-      <p class="note" style="margin:0 0 6px"><b>Mattina</b> (lascia vuoto se non c'è)</p>
+  const m=fe.M || ['09:00','13:00'], p=fe.P || ['15:00','20:00'];
+  const mostra=per=>per.split(' ').includes(s)?'':'style="display:none"';
+  const opz=[['m','Solo mattina (un turno al giorno)'],['p','Solo pomeriggio (un turno al giorno)'],['mp','Mattina e pomeriggio (due turni al giorno)'],['giorno','Tutto il giorno (un turno unico)']];
+  return `<label class="campo"><span>Quali turni ci sono ogni giorno</span><select name="modo" onchange="for(const x of this.form.querySelectorAll('[data-per]')) x.style.display = x.dataset.per.split(' ').includes(this.value)?'':'none'">
+      ${opz.map(([v,l])=>`<option value="${v}" ${s===v?'selected':''}>${l}</option>`).join('')}</select></label>
+    <div data-per="m mp" ${mostra('m mp')}>
+      <p class="note" style="margin:0 0 6px"><b>Orario della mattina</b></p>
       <div class="due">
-        <label class="campo"><span>Inizio</span>${selOra('m_inizio',fe.M?fe.M[0]:'',{vuoto:true})}</label>
-        <label class="campo"><span>Fine</span>${selOra('m_fine',fe.M?fe.M[1]:'',{vuoto:true})}</label></div>
-      <p class="note" style="margin:0 0 6px"><b>Pomeriggio</b> (lascia vuoto se non c'è)</p>
-      <div class="due">
-        <label class="campo"><span>Inizio</span>${selOra('p_inizio',fe.P?fe.P[0]:'',{vuoto:true})}</label>
-        <label class="campo"><span>Fine</span>${selOra('p_fine',fe.P?fe.P[1]:'',{vuoto:true})}</label></div>
-      <p class="note" style="margin:-4px 0 12px">Con mattina e pomeriggio si creano due turni per ogni giorno, così i ragazzi possono candidarsi a una sola metà o a tutte e due.</p>
+        <label class="campo"><span>Inizio</span>${selOra('m_inizio',m[0],{vuoto:true})}</label>
+        <label class="campo"><span>Fine</span>${selOra('m_fine',m[1],{vuoto:true})}</label></div>
     </div>
-    <div data-modo="giorno" ${mostra('giorno')}>
+    <div data-per="p mp" ${mostra('p mp')}>
+      <p class="note" style="margin:0 0 6px"><b>Orario del pomeriggio</b></p>
+      <div class="due">
+        <label class="campo"><span>Inizio</span>${selOra('p_inizio',p[0],{vuoto:true})}</label>
+        <label class="campo"><span>Fine</span>${selOra('p_fine',p[1],{vuoto:true})}</label></div>
+    </div>
+    <p class="note" data-per="mp" style="margin:-4px 0 12px;${s==='mp'?'':'display:none'}">Si creano due turni per ogni giorno, così i ragazzi possono candidarsi a una sola metà o a tutte e due.</p>
+    <div data-per="giorno" ${mostra('giorno')}>
       <div class="due">
         <label class="campo"><span>Dalle</span>${selOra('g_inizio',g[0])}</label>
         <label class="campo"><span>Alle</span>${selOra('g_fine',g[1])}</label></div>
       <p class="note" style="margin:-4px 0 12px">Un solo turno per giorno, dall'apertura alla chiusura. Nel calendario posti si possono poi cambiare gli orari di singoli giorni o dividerli in mattina e pomeriggio.</p>
     </div>`;
 }
-function fasceDalForm(f){ return leggiFasce(f.modo.value, { M:[f.m_inizio.value,f.m_fine.value], P:[f.p_inizio.value,f.p_fine.value], G:[f.g_inizio.value,f.g_fine.value] }); }
+function fasceDalForm(f){
+  const s=f.modo.value, vuota=['',''];
+  if(s==='mp' && (!f.m_inizio.value || !f.p_inizio.value)) return 'Con “mattina e pomeriggio” scrivi gli orari di tutte e due.';
+  return leggiFasce(modoReale(s), { M: s==='p' ? vuota : [f.m_inizio.value,f.m_fine.value], P: s==='m' ? vuota : [f.p_inizio.value,f.p_fine.value], G:[f.g_inizio.value,f.g_fine.value] });
+}
 function recFasce(modo, nf){
   return modo==='giorno'
     ? { modalita:'giorno', m_inizio:nf.G[0], m_fine:nf.G[1], p_inizio:null, p_fine:null }
@@ -942,7 +954,7 @@ function formTurno(id){
       if(!confirm('Creo l\'evento con '+nuovi.length+' turni ('+fasce.map(([i,e])=>i+'–'+e).join(' e ')+'), dal '+it(primo)+' al '+it(fine)+(saltati?' (salto '+saltati+' turni già presenti)':'')+'. Procedo?')) return false;
     }
     const evRec={ piscina_id:base.piscina_id, nome:f.nome.value.trim()||(piscinaById(base.piscina_id)||{}).nome||null, data_inizio:primo, data_fine:fine,
-      ...recFasce(f.modo.value, nf), fotografi:base.fotografi, stampatori:base.stampatori, note:base.note };
+      ...recFasce(modoReale(f.modo.value), nf), fotografi:base.fotografi, stampatori:base.stampatori, note:base.note };
     const ev=await salvaEventoDb(evRec);
     if(errore(ev.error)) return false;
     const ins=await sb.from('tp_turni').insert(nuovi.map(r=>({...r, evento_id:ev.data.id}))).select();
@@ -1105,7 +1117,7 @@ function formEvento(id){
   async f=>{
     const d1=f.d1.value, d2=f.d2.value;
     if(!d1||!d2||d2<d1){ toast('Controlla le date.',true); return false; }
-    const nuovoModo=f.modo.value, vecchioModo=modoEvento(e), cambioModo=nuovoModo!==vecchioModo;
+    const nuovoModo=modoReale(f.modo.value), vecchioModo=modoEvento(e), cambioModo=nuovoModo!==vecchioModo;
     const nf=fasceDalForm(f);
     if(typeof nf==='string'){ toast(nf,true); return false; }
     if(+f.stampatori.value<1){ toast('Ogni turno deve avere almeno uno stampatore.',true); return false; }
