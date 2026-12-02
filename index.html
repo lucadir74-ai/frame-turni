@@ -864,7 +864,8 @@ function campiModalita(modo, fe){
   const g=fe.G || [fe.M?fe.M[0]:'10:00', fe.P?fe.P[1]:'20:00'];
   const m=fe.M || ['09:00','13:00'], p=fe.P || ['15:00','20:00'];
   const mostra=per=>per.split(' ').includes(s)?'':'style="display:none"';
-  const opz=[['m','Solo mattina (un turno al giorno)'],['p','Solo pomeriggio (un turno al giorno)'],['mp','Mattina e pomeriggio (due turni al giorno)'],['giorno','Tutto il giorno (un turno unico)']];
+  // "Mattina e pomeriggio" non si offre più: resta solo per gli eventi vecchi che sono già fatti così (per poterli modificare)
+  const opz=[['m','Solo mattina'],['p','Solo pomeriggio'],['giorno','Tutto il giorno'], ...(s==='mp'?[['mp','Mattina e pomeriggio (due turni al giorno)']]:[])];
   return `<label class="campo"><span>Quali turni ci sono ogni giorno</span><select name="modo" onchange="for(const x of this.form.querySelectorAll('[data-per]')) x.style.display = x.dataset.per.split(' ').includes(this.value)?'':'none'">
       ${opz.map(([v,l])=>`<option value="${v}" ${s===v?'selected':''}>${l}</option>`).join('')}</select></label>
     <div data-per="m mp" ${mostra('m mp')}>
