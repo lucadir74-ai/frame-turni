@@ -218,6 +218,13 @@ body.tab-full .griglia.schermo thead th.nome{z-index:3}
 .ir-gtot{font-size:.88rem;font-weight:500;color:var(--muted);font-variant-numeric:tabular-nums;text-transform:none}
 .st-ok{background:#E7F3EC;color:var(--ok)} .st-no{background:#FBE9EA;color:var(--red)}
 .ir-h{font:700 1.1rem var(--fc);margin:24px 0 8px}
+.ir-click{cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.ir-click:hover{border-color:var(--water);box-shadow:0 2px 10px rgba(0,0,0,.06)}
+.ir-mod{margin-left:auto;font-size:.85rem;font-weight:600;color:var(--water);white-space:nowrap}
+.ir-sp{display:grid;grid-template-columns:1fr 8em auto;gap:8px;align-items:end;margin-bottom:6px}
+.ir-sp input{min-width:0}
+.ir-calc{background:var(--tile);border-radius:8px;padding:8px 12px;margin-top:8px;font-variant-numeric:tabular-nums}
+.ir-calc div{display:flex;justify-content:space-between}
 .imp{display:inline-flex;gap:2px;vertical-align:middle}
 .imp i{width:7px;height:7px;border-radius:50%;background:var(--line)}
 .imp i.on{background:var(--water)}
@@ -2142,9 +2149,9 @@ function disegnaIncassiRep(){
     const g=rr.filter(r=>r.t.data===d), gt=sommaInc(g);
     h+=`<div class="giorno">${nomeGiorno(d)}<span class="ir-gtot">incasso ${eur(gt.cash+gt.pos)} · restano ${eur(gt.resta)} contanti</span></div>`;
     g.sort((a,b)=>titoloRep(a).localeCompare(titoloRep(b))||hm(a.t.ora_inizio).localeCompare(hm(b.t.ora_inizio))).forEach(r=>{
-      h+=`<div class="turno" style="border-left-color:${esc(r.p.colore||'var(--water)')}">
+      h+=`<div class="turno ir-click" role="button" tabindex="0" title="Modifica incassi, spese e compensi" onclick="formIncassiOrg('${r.t.id}')" onkeydown="if(event.key==='Enter')formIncassiOrg('${r.t.id}')" style="border-left-color:${esc(r.p.colore||'var(--water)')}">
         <div class="t-head"><b>${esc(titoloRep(r))}</b><span class="t-ora">${hm(r.t.ora_inizio)}–${hm(r.t.ora_fine)}</span>
-          <span class="stato ${r.inviato?'st-ok':'st-no'}">${r.inviato?'✓ Inviato'+(r.quando?' '+quandoInc(r.quando):'')+(r.da?' da '+esc(r.da.nome):''):r.t.data<=oggi()?'Da inviare':'Turno non ancora fatto'}</span></div>
+          <span class="stato ${r.inviato?'st-ok':'st-no'}">${r.inviato?(r.i?.inviato_il?'✓ Inviato':'✓ Inserito dagli organizzatori')+(r.quando?' '+quandoInc(r.quando):'')+(r.da?' da '+esc(r.da.nome):''):r.t.data<=oggi()?'Da inviare':'Turno non ancora fatto'}</span><span class="ir-mod">✎ Modifica</span></div>
         ${r.inviato?`<div class="ir-num">
           <div><span>Contanti</span><br>${eur(r.cash)}</div><div><span>POS</span><br>${eur(r.pos)}</div><div><span>% sede</span><br>${eur(r.perc)}</div>
           <div><span>Spese</span><br>${eur(r.spese)}</div><div><span>Compensi</span><br>${eur(r.compensi)}</div><div><span>Restano (contanti)</span><br><b>${eur(r.resta)}</b></div></div>
@@ -2162,6 +2169,73 @@ function disegnaIncassiRep(){
     </tbody><tfoot><tr><td>Totale</td><td></td><td>${eur(pc.reduce((s,v)=>s+v.imp,0))}</td><td></td></tr></tfoot></table></div>
   <p class="note">Contanti che restano = contanti − % sede − spese − compensi. Il POS arriva sul conto e non entra in quel conto; il margine con POS lo comprende. I turni annullati non contano. Lo vedono solo gli organizzatori.</p>`;
   out.innerHTML=h;
+}
+// ---- modifica di un turno dal report (solo organizzatori): incasso, % sede, spese e compensi ----
+function numOrg(v){ v=String(v??'').trim().replace(/\s|€/g,''); if(!v) return null; if(v.includes(',')) v=v.replace(/\./g,'').replace(',','.'); const n=Number(v); return isNaN(n)?NaN:Math.round(n*100)/100; }
+function mostraOrg(n){ return n==null ? '' : String(n).replace('.',','); }
+function rigaSpesaOrg(d,v){
+  return `<div class="ir-sp"><label class="campo" style="margin:0"><span>Descrizione</span><input class="sd" value="${esc(d||'')}" placeholder="es. bar" maxlength="120"></label>
+    <label class="campo" style="margin:0"><span>Importo</span><input class="si" inputmode="decimal" value="${esc(v||'')}" placeholder="0,00"></label>
+    <button type="button" class="btn pic del" aria-label="Togli spesa" onclick="this.parentNode.remove();calcIncOrg()">×</button></div>`;
+}
+function aggiungiSpesaOrg(){ document.getElementById('spOrg').insertAdjacentHTML('beforeend', rigaSpesaOrg()); calcIncOrg(); }
+function calcIncOrg(){
+  const f=document.getElementById('df'); if(!f) return; const z=x=>{ const n=numOrg(x); return n==null||isNaN(n)?0:n; };
+  const cash=z(f.cash.value), pos=z(f.pos.value), perc=z(f.perc.value);
+  const spese=[...f.querySelectorAll('#spOrg .si')].reduce((s,e)=>s+z(e.value),0);
+  const comp=[...f.querySelectorAll('.ci')].reduce((s,e)=>s+z(e.value),0);
+  const o=document.getElementById('calcOrg'); if(!o) return;
+  o.innerHTML=`<div><span>Totale incasso</span><b>${eur(cash+pos)}</b></div><div><span>Uscite (% sede + spese + compensi)</span><span>${eur(perc+spese+comp)}</span></div>
+    <div><span>Contanti che restano</span><b>${eur(cash-perc-spese-comp)}</b></div><div><span>Margine con POS</span><span>${eur(cash+pos-perc-spese-comp)}</span></div>`;
+}
+function formIncassiOrg(id){
+  const r=righeIncassi().find(x=>x.t.id===id); if(!r) return;
+  const i=r.i||{};
+  apriDialog('Incassi · '+titoloRep(r), `
+    <p style="margin:0 0 12px;text-transform:capitalize">${nomeGiorno(r.t.data)}, ${hm(r.t.ora_inizio)}–${hm(r.t.ora_fine)}${r.inviato&&r.da?' · <span style="text-transform:none">inviato da '+esc(r.da.nome)+'</span>':''}</p>
+    <div class="due"><label class="campo"><span>Contanti</span><input name="cash" inputmode="decimal" placeholder="0,00" value="${mostraOrg(i.cash)}"></label>
+      <label class="campo"><span>POS</span><input name="pos" inputmode="decimal" placeholder="0,00" value="${mostraOrg(i.pos)}"></label></div>
+    <label class="campo"><span>% sede</span><input name="perc" inputmode="decimal" placeholder="0,00" value="${mostraOrg(i.percentuale_piscina)}"></label>
+    <h4 style="margin:14px 0 6px">Spese</h4>
+    <div id="spOrg">${r.sp.map(x=>rigaSpesaOrg(x.descrizione, mostraOrg(x.importo))).join('')}</div>
+    <button type="button" class="btn pic" onclick="aggiungiSpesaOrg()">+ Aggiungi spesa</button>
+    <h4 style="margin:16px 0 6px">Compensi</h4>
+    ${r.sq.map(({a,c,k})=>`<div class="due" style="align-items:end">
+      <label class="campo"><span>${esc(c?.nome||'?')} (${a.ruolo==='F'?'foto':'stampa'})</span><input class="ci" name="imp_${a.id}" inputmode="decimal" placeholder="0,00" value="${mostraOrg(k?.importo)}"></label>
+      <label class="campo"><span>Nota</span><input name="nota_${a.id}" placeholder="es. macchina, trasferta" maxlength="200" value="${esc(k?.nota||'')}"></label></div>`).join('')||'<p class="note">Nessuno in squadra.</p>'}
+    <div class="ir-calc" id="calcOrg"></div>`,
+  async f=>{
+    const cash=numOrg(f.cash.value), pos=numOrg(f.pos.value), perc=numOrg(f.perc.value);
+    if([cash,pos,perc].some(v=>Number.isNaN(v)||(v!=null&&v<0))){ toast('Controlla gli importi: scrivi solo numeri.',true); return false; }
+    const spese=[];
+    for(const el of f.querySelectorAll('#spOrg .ir-sp')){
+      const d=el.querySelector('.sd').value.trim(), v=numOrg(el.querySelector('.si').value);
+      if(!d && v==null) continue;
+      if(!d){ toast('Scrivi la descrizione della spesa.',true); return false; }
+      if(v==null||Number.isNaN(v)||v<0){ toast('Controlla l\'importo della spesa "'+d+'".',true); return false; }
+      spese.push({turno_id:id, descrizione:d.slice(0,120), importo:v});
+    }
+    const daSalvare=[], daTogliere=[];
+    for(const {a} of r.sq){
+      const v=numOrg(f['imp_'+a.id].value), nota=f['nota_'+a.id].value.trim()||null;
+      if(Number.isNaN(v)||(v!=null&&v<0)){ toast('Controlla i compensi.',true); return false; }
+      if(v==null && !nota) daTogliere.push(a.id); else daSalvare.push({assegnazione_id:a.id, importo:v, nota, aggiornato_il:new Date().toISOString()});
+    }
+    // incasso: si aggiorna la riga del turno, se non c'è si crea (l'invio del ragazzo resta segnato com'era)
+    const ora=new Date().toISOString();
+    const vuoto = cash==null && pos==null && perc==null;
+    const up=await sb.from('tp_incassi').update({cash, pos, percentuale_piscina:perc, aggiornato_il:ora}).eq('turno_id',id).select('turno_id');
+    if(errore(up.error)) return false;
+    if(!up.data.length && !vuoto){ if(errore((await sb.from('tp_incassi').insert({turno_id:id, cash, pos, percentuale_piscina:perc, aggiornato_il:ora})).error)) return false; }
+    // spese: si riscrivono tutte quelle del turno
+    if(errore((await sb.from('tp_spese').delete().eq('turno_id',id)).error)) return false;
+    if(spese.length && errore((await sb.from('tp_spese').insert(spese)).error)) return false;
+    if(daSalvare.length && errore((await sb.from('tp_compensi').upsert(daSalvare)).error)) return false;
+    if(daTogliere.length && errore((await sb.from('tp_compensi').delete().in('assegnazione_id',daTogliere)).error)) return false;
+    toast('Incassi salvati.');
+    await caricaIncassiRep();
+  }, 'Salva');
+  const f=document.getElementById('df'); f.addEventListener('input', calcIncOrg); calcIncOrg();
 }
 function pdfIncassiRep(){
   const R=S.irep; if(!R||!R.dati) return;
