@@ -258,9 +258,6 @@ function raggruppa(lista){
   const mieiSq=lista.filter(t=>t.pubblicato && !t.annullato && t.squadra.some(sonoIo));
   const occupato=t=>mieiSq.some(x=>x.id!==t.id && x.data===t.data && hm(x.ora_inizio)<hm(t.ora_fine) && hm(t.ora_inizio)<hm(x.ora_fine));
   lista=lista.filter(t=>t.piscina!==NOME_NASCOSTO || (!t.pubblicato && !occupato(t)));
-  // tutte le sedi: a squadra pubblicata chi non è in squadra non vede più il turno (resta visibile se annullato,
-  // e restano i turni dei colleghi dello stesso evento che arrivano con la squadra quando lui lavora quel giorno)
-  lista=lista.filter(t=>!t.pubblicato || t.annullato || t.squadra.length);
   for(const t of lista){
     if(t.piscina!==NOME_NASCOSTO){ out.push(t); continue; }
     const k=t.data+'_'+fasciaDi(t); (gruppi[k]=gruppi[k]||[]).push(t);
@@ -571,8 +568,7 @@ function vistaSquadre(){
     <div class="ambiti"><button aria-current="${!S.soloMieiSq}" onclick="soloMieiSquadre(false)">Tutti i giorni</button><button aria-current="${!!S.soloMieiSq}" onclick="soloMieiSquadre(true)">Solo i giorni in cui lavoro</button></div>`;
   let vuoto=true;
   ev.forEach(e=>{
-    // squadra pubblicata: solo i turni in cui sono in squadra (lo fa anche il database, con sql-squadre-visibili.sql aggiornato)
-    let turni=(e.turni||[]).filter(t=>!t.pubblicato || t.annullato || (t.squadra||[]).some(io));
+    let turni=e.turni||[];
     if(S.soloMieiSq){ const giorni=new Set(turni.filter(t=>(t.squadra||[]).some(io)).map(t=>t.data)); turni=turni.filter(t=>giorni.has(t.data)); }
     if(!turni.length) return; vuoto=false;
     if(ev.length>1) h+=`<h2 style="font:700 1.15rem var(--fc);margin:16px 0 8px">${esc(e.nome)}</h2>`;
