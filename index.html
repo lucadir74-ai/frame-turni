@@ -2066,7 +2066,7 @@ async function vistaIncassiRep(){
   m.innerHTML=`<div class="barra" style="flex-wrap:wrap;gap:10px">
     <label class="campo" style="margin:0"><span>Dal</span><input type="date" id="iDa" value="${R.da}"></label>
     <label class="campo" style="margin:0"><span>Al</span><input type="date" id="iA" value="${R.a}"></label>
-    <label class="campo" style="margin:0"><span>Evento</span><select id="iEv"><option value="tutti">Tutti gli eventi</option>${S.irepEv.map(e=>`<option value="${e.id}" ${R.ev===e.id?'selected':''}>${esc(nomeEvRep(e))}</option>`).join('')}</select></label>
+    <label class="campo" style="margin:0"><span>Evento</span><select id="iEv"><option value="tutti">Tutti gli eventi</option><option value="piscine" ${R.ev==='piscine'?'selected':''}>Solo piscine</option>${S.irepEv.map(e=>`<option value="${e.id}" ${R.ev===e.id?'selected':''}>${esc(nomeEvRep(e))}</option>`).join('')}</select></label>
     <button class="btn pri" style="align-self:end" onclick="caricaIncassiRep()">Mostra</button></div><div id="iOut"></div>`;
   caricaIncassiRep();   // rilegge sempre: i report dei ragazzi arrivano in qualsiasi momento
 }
@@ -2077,9 +2077,10 @@ async function caricaIncassiRep(){
   const R=S.irep; R.da=document.getElementById('iDa').value; R.a=document.getElementById('iA').value; R.ev=document.getElementById('iEv').value;
   if(!R.da||!R.a||R.a<R.da){ toast('Controlla le date.',true); return; }
   let q=sb.from('tp_turni').select('*').gte('data',R.da).lte('data',R.a).order('data').order('ora_inizio');
-  if(R.ev!=='tutti') q=q.eq('evento_id',R.ev);
+  if(R.ev!=='tutti' && R.ev!=='piscine') q=q.eq('evento_id',R.ev);
   const t=await q; if(errore(t.error)) return;
-  const turni=t.data.filter(x=>!x.annullato), ids=turni.map(x=>x.id);
+  // "Solo piscine" = turni delle sedi con il nome nascosto ai ragazzi (tutte le piscine, di qualsiasi evento)
+  const turni=t.data.filter(x=>!x.annullato && (R.ev!=='piscine' || !sedeVisibile(piscinaById(x.piscina_id)))), ids=turni.map(x=>x.id);
   let ass=[], inc=[], spe=[], comp=[];
   if(ids.length){
     const [a,i,sp]=await Promise.all([
@@ -2168,7 +2169,7 @@ function pdfIncassiRep(){
   const tot=sommaInc(rr), ps=perSedeInc(rr), pc=perCollabInc(rr);
   const fmtD=d=>{ const [y,m,g]=d.split('-').map(Number); return new Date(y,m-1,g).toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short',year:'numeric'}); };
   const evSel=(S.irepEv||[]).find(e=>e.id===R.ev);
-  const sede=evSel?nomeEvRep(evSel):'Tutti gli eventi';
+  const sede=evSel?nomeEvRep(evSel):R.ev==='piscine'?'Solo piscine':'Tutti gli eventi';
   const giorni=[...new Set(rr.map(r=>r.t.data))].map(d=>{
     const g=rr.filter(r=>r.t.data===d).sort((a,b)=>titoloRep(a).localeCompare(titoloRep(b))||hm(a.t.ora_inizio).localeCompare(hm(b.t.ora_inizio))), gt=sommaInc(g);
     return `<section><h3>${esc(fmtD(d))}</h3><table><thead><tr><th>Evento</th><th>Orario</th><th>Squadra e compensi</th><th>Contanti</th><th>POS</th><th>% sede</th><th>Spese</th><th>Restano</th></tr></thead><tbody>
