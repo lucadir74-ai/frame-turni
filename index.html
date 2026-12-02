@@ -3336,7 +3336,7 @@ function formPostazione(id){
     <label class="campo"><span>Nome</span><input name="nome" value="${esc(p?.nome)}" placeholder="es. Postazione 1" required></label>
     <label class="campo"><span>PC (marca e modello)</span><input name="pc_modello" value="${esc(p?.pc_modello)}" placeholder="es. Lenovo ThinkPad T14"></label>
     <label class="campo"><span>Monitor (tipo / modello)</span><input name="monitor" value="${esc(p?.monitor)}" placeholder="es. Samsung 24&quot; touch"></label>
-    <label class="campo"><span>Stampante (tipo / modello)</span><input name="stampante" value="${esc(p?.stampante)}" placeholder="es. DNP DS620"></label>
+    <label class="campo"><span>Stampante (tipo / modello)</span><input name="stampante" value="${esc(p ? p.stampante : 'DNP-DS620')}" placeholder="es. DNP-DS620"></label>
     <p class="note" style="margin:4px 0 6px"><b>Sacca cavi</b> · cosa contiene</p>
     <label class="spunta"><input type="checkbox" name="cavo_lan" ${p?.cavo_lan?'checked':''}> Cavo LAN</label>
     <label class="spunta"><input type="checkbox" name="adattatore_lan" ${p?.adattatore_lan?'checked':''}> Adattatore LAN</label>

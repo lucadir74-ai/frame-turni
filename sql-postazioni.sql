@@ -24,6 +24,7 @@ create table if not exists public.tp_postazioni (
 alter table public.tp_postazioni add column if not exists pc_modello text;
 alter table public.tp_postazioni add column if not exists monitor text;
 alter table public.tp_postazioni add column if not exists condizione smallint not null default 4;
+alter table public.tp_postazioni alter column stampante set default 'DNP-DS620';   -- stampante di base, si può cambiare
 
 -- postazioni dell'evento e quale è la centrale
 alter table public.tp_eventi add column if not exists postazioni uuid[] not null default '{}';
