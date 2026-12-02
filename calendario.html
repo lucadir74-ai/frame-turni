@@ -148,34 +148,27 @@ main{max-width:640px;margin:0 auto;padding:16px}
 <div id="app"></div>
 <div id="toast" role="status"></div>
 <script>
-const CHIAVE_NOME = 'frame_turni_io', CHIAVE_AMBITO = 'frame_turni_ambito';
-let sb=null; const S={ tutti:[], turni:[], io:null, vista:'cal', sede:null, mese:null, giorno:null, ambito:'tutto' };
+const CHIAVE_NOME = 'frame_turni_io';
+let sb=null; const S={ tutti:[], turni:[], io:null, vista:'cal', mese:null, giorno:null, mieiTipo:null };
 
-// Ambito: "piscine" = sedi nascoste (le disponibilità), "christmas" = sedi con nome visibile (Christmas World).
-// Il link può sceglierlo (calendario.html?solo=piscine oppure ?solo=christmas) e il telefono se lo ricorda;
-// in alto restano comunque i tasti per cambiarlo, così nessuno resta bloccato.
-const AMBITI = { tutto:'Tutto', christmas:'Christmas', piscine:'Piscine' };
-function ambitoDi(t){ return t.visibile ? 'christmas' : 'piscine'; }
-function leggiAmbito(){
-  let v=null; try{ const q=new URLSearchParams(location.search); v=q.get('solo'); if(q.get('vista')==='miei') S.vista='miei'; if(q.get('vista')==='squadre') S.vista='squadre'; }catch(e){}
-  if(v && AMBITI[v]){ try{ localStorage.setItem(CHIAVE_AMBITO,v); }catch(e){} return v; }
-  try{ v=localStorage.getItem(CHIAVE_AMBITO); }catch(e){ v=null; }
-  return AMBITI[v] ? v : 'tutto';
+// il link può aprire direttamente una scheda (calendario.html?vista=miei oppure ?vista=squadre);
+// il vecchio ?solo=piscine / ?solo=christmas non serve più e viene ignorato
+function leggiVista(){
+  try{ const q=new URLSearchParams(location.search); if(q.get('vista')==='miei') S.vista='miei'; if(q.get('vista')==='squadre') S.vista='squadre'; }catch(e){}
 }
-function applicaAmbito(){ S.turni = S.ambito==='tutto' ? S.tutti : S.tutti.filter(t=>ambitoDi(t)===S.ambito); }
-function cambiaAmbito(v){
-  S.ambito=v; S.mese=null; S.sede=null; S.giorno=null;
-  try{ localStorage.setItem(CHIAVE_AMBITO,v); }catch(e){}
-  applicaAmbito(); aggiorna(); window.scrollTo(0,0);
+// Calendario e "I miei turni" hanno solo due tasti, per tutti gli eventi insieme (niente "Tutto" né un tasto per evento):
+//  · Turni = solo le caselle dove sono in squadra;
+//  · Disponibilità = tutte le caselle dove posso darmi disponibile (✓ dove l'ho già fatto).
+// S.mieiTipo vale per entrambe le viste; all'apertura parte da Turni se sono in squadra da oggi in poi, sennò da Disponibilità.
+function applicaAmbito(){
+  if(!S.mieiTipo){ const o=oggiStr(); S.mieiTipo = S.tutti.some(t=>inSquadra(t) && !t.annullato && t.data>=o) ? 'turni' : 'disp'; }
+  S.turni = S.mieiTipo==='turni' ? S.tutti.filter(inSquadra) : S.tutti;
 }
-// i tasti compaiono solo se ci sono sia turni del Christmas sia disponibilità delle piscine
+function tipoCal(v){ S.mieiTipo=v; S.mese=null; S.giorno=null; applicaAmbito(); aggiorna(); window.scrollTo(0,0); }
 function tastiAmbito(){
-  const ci=new Set(S.tutti.map(ambitoDi));
-  if(ci.size<2 && S.ambito==='tutto') return '';
-  return '<div class="ambiti">'+Object.entries(AMBITI).map(([k,l])=>`<button aria-current="${S.ambito===k}" onclick="cambiaAmbito('${k}')">${l}</button>`).join('')+'</div>';
+  return `<div class="ambiti"><button aria-current="${S.mieiTipo==='turni'}" onclick="tipoCal('turni')">Turni</button><button aria-current="${S.mieiTipo!=='turni'}" onclick="tipoCal('disp')">Disponibilità</button></div>`;
 }
-function vuotoAmbito(){ return S.ambito==='piscine' ? 'Al momento non ci sono disponibilità richieste per le piscine.'
-  : S.ambito==='christmas' ? 'Al momento non ci sono turni del Christmas.' : 'Al momento non ci sono turni in programma.'; }
+function vuotoAmbito(){ return S.mieiTipo==='turni' ? 'Al momento non sei in squadra in nessun turno. Per darti disponibile tocca <b>Disponibilità</b>.' : 'Al momento non ci sono turni in programma.'; }
 
 function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function hm(t){ return (t||'').slice(0,5); }
@@ -192,7 +185,7 @@ async function avvio(){
   if(!window.supabase) return messaggio('Connessione assente: ricarica la pagina.');
   if(!/^https:\/\/.+\.supabase\.co/.test(window.SUPABASE_URL||'')) return messaggio('Configurazione mancante.');
   sb = supabase.createClient(window.SUPABASE_URL, window.SUPABASE_KEY, { auth:{ persistSession:false } });
-  S.ambito=leggiAmbito();
+  leggiVista();
   const salvato=leggiIo();
   if(!salvato) return formIscrizione();
   const r = await carica(salvato);
@@ -339,7 +332,6 @@ async function salvaProfilo(ev){
   toast('Dati salvati.');
 }
 function vai(v){ S.vista=v; disegna(); window.scrollTo(0,0); }
-function filtraSede(v){ S.sede=v; vistaTurni(); }
 
 const mio = t => t.candidati.some(sonoIo) || t.squadra.some(sonoIo);
 const inSquadra = t => t.squadra.some(sonoIo);
@@ -357,22 +349,23 @@ function posti(t){ const p=[]; if(t.fotografi) p.push(t.fotografi+' foto'); if(t
 function avvisoConferma(){
   const da=S.tutti.filter(t=>S.incMiei?.[t.id] && !S.incMiei[t.id].inviato_il);
   if(!da.length) return '';
-  return `<div class="daconf"><span>${da.length===1?'Devi ancora inviare gli incassi di <b>'+esc(da[0].piscina)+'</b>, '+nomeGiorno(da[0].data)+'.':'Devi ancora inviare gli incassi di <b>'+da.length+' turni</b>.'}</span><button onclick="${da.length===1?`apriIncassi('${da[0].id}')`:"vai('miei')"}">${da.length===1?'Inserisci incassi':'Vedi'}</button></div>`;
+  return `<div class="daconf"><span>${da.length===1?'Devi ancora inviare gli incassi di <b>'+esc(da[0].piscina)+'</b>, '+nomeGiorno(da[0].data)+'.':'Devi ancora inviare gli incassi di <b>'+da.length+' turni</b>.'}</span><button onclick="${da.length===1?`apriIncassi('${da[0].id}')`:"S.mieiTipo='turni';applicaAmbito();vai('miei')"}">${da.length===1?'Inserisci incassi':'Vedi'}</button></div>`;
 }
 
+// "I miei turni" ha solo due tasti: Turni (dove sono in squadra) e Disponibilità (dove mi sono candidato e non sono ancora in squadra).
+// Vale per tutti gli eventi insieme: niente "Tutte" né un tasto per ogni sede.
+function tipoMiei(v){ S.mieiTipo=v; S.mese=null; applicaAmbito(); vistaTurni(); window.scrollTo(0,0); }
 function vistaTurni(){
   const m=document.getElementById('main');
-  const base = S.vista==='miei' ? S.tutti : S.turni;   // "I miei turni" mostra sempre tutto, Christmas e piscine
-  const sedi=[...new Set(base.map(t=>t.piscina))].sort();
-  if(S.sede && !sedi.includes(S.sede)) S.sede=null;
-  let lista = base.filter(t=> !S.sede || t.piscina===S.sede);
-  if(S.vista==='miei'){ const o=oggiStr(); lista=lista.filter(t=>mio(t) && (t.data>=o || S.incMiei?.[t.id])); }
+  const o=oggiStr(), disp=S.mieiTipo==='disp';
+  let lista = S.tutti.filter(t=> disp ? (t.candidati.some(sonoIo) && !inSquadra(t) && t.data>=o)
+                                      : (inSquadra(t) && (t.data>=o || S.incMiei?.[t.id])));
   lista=[...lista].sort((x,y)=>x.data.localeCompare(y.data)||hm(x.ora_inizio).localeCompare(hm(y.ora_inizio)));
-  let h = (S.vista==='miei' ? '' : tastiAmbito()) + avvisoConferma() + (S.vista==='miei'
-    ? '<p class="intro">I turni da oggi in poi a cui ti sei candidato e quelli in cui sei in squadra.</p>'
-    : '<p class="intro">Tocca <b>Mi candido</b> sui turni che puoi fare. La squadra la scelgono gli organizzatori e, quando è pubblicata, la trovi qui.</p>');
-  if(sedi.length>1) h+='<div class="sedi"><button aria-current="'+(!S.sede)+'" onclick="filtraSede(null)">Tutte</button>'+sedi.map(n=>`<button aria-current="${S.sede===n}" onclick='filtraSede(${JSON.stringify(n).replace(/'/g,"&#39;")})'>${esc(n)}</button>`).join('')+'</div>';
-  if(!lista.length){ m.innerHTML=h+'<div class="vuoto">'+(S.vista==='miei'?'Non ti sei ancora candidato a nessun turno.':vuotoAmbito())+'</div>'; return; }
+  let h = `<div class="ambiti"><button aria-current="${!disp}" onclick="tipoMiei('turni')">Turni</button><button aria-current="${disp}" onclick="tipoMiei('disp')">Disponibilità</button></div>`
+    + avvisoConferma()
+    + (disp ? '<p class="intro">Dove ti sei dato disponibile da oggi in poi e la squadra non ti ha ancora assegnato.</p>'
+            : '<p class="intro">I turni in cui sei in squadra. Qui trovi anche il tasto per inserire gli incassi del turno.</p>');
+  if(!lista.length){ m.innerHTML=h+'<div class="vuoto">'+(disp?'Non hai disponibilità in attesa. Per darle tocca i turni nel Calendario.':'Al momento non sei in squadra in nessun turno.')+'</div>'; return; }
   let sett=null;
   lista.forEach(t=>{
     const l=lunedi(t.data).getTime();
@@ -415,7 +408,8 @@ function bloccoIncassi(t){
 
 // ================= INCASSI DEL TURNO =================
 // Ogni turno ha il suo report: si apre dal turno in "I miei turni" e legge/salva solo i dati di quel turno.
-// Lo vede chi è in squadra come stampatore, dal giorno del turno fino a 3 giorni dopo (sql-incassi-calendario.sql).
+// Lo vede chi è in squadra come stampatore, dal giorno del turno fino a 3 giorni dopo, per tutti gli eventi
+// (sql-incassi-calendario.sql + sql-incassi-tutti-eventi.sql).
 function eur(n){ return (n||0).toLocaleString('it-IT',{style:'currency',currency:'EUR'}); }
 function mostraN(n){ return n==null ? '' : String(n).replace('.',','); }
 function numE(v){ v=String(v||'').trim().replace(/\s|€/g,''); if(!v) return null; if(v.includes(',')) v=v.replace(/\./g,'').replace(',','.'); const n=Number(v); return isNaN(n)?NaN:Math.round(n*100)/100; }
@@ -439,14 +433,14 @@ async function vistaIncassi(){
   const scade=new Date(y,mm-1,g).toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long'});
   m.innerHTML=`<div class="inc">
     <button class="btnlink" style="margin:0 0 10px;padding:0" onclick="chiudiIncassi()">‹ Torna ai miei turni</button>
-    <div class="testa"><b>${esc(D.piscina)}</b><div>${nomeGiorno(D.data)}, ${hm(D.ora_inizio)}–${hm(D.ora_fine)}</div></div>
+    <div class="testa"><b>${esc(D.evento && D.evento!==D.piscina ? D.evento+' · '+D.piscina : D.piscina)}</b><div>${nomeGiorno(D.data)}, ${hm(D.ora_inizio)}–${hm(D.ora_fine)}</div></div>
     <div class="box"><h2>Incasso</h2>
       <label class="riga"><span>Contanti</span><input class="euro" id="cash" inputmode="decimal" placeholder="0,00" value="${mostraN(i.cash)}" oninput="totIncassi()"></label>
       <label class="riga"><span>POS</span><input class="euro" id="pos" inputmode="decimal" placeholder="0,00" value="${mostraN(i.pos)}" oninput="totIncassi()"></label>
       <div class="tot"><span>Totale incasso</span><span id="tot"></span></div>
     </div>
     <div class="box"><h2>Uscite</h2>
-      <label class="riga"><span>% piscina</span><input class="euro" id="perc" inputmode="decimal" placeholder="0,00" value="${mostraN(i.percentuale_piscina)}" oninput="totIncassi()"></label>
+      <label class="riga"><span>% sede</span><input class="euro" id="perc" inputmode="decimal" placeholder="0,00" value="${mostraN(i.percentuale_piscina)}" oninput="totIncassi()"></label>
       <div id="spese" oninput="totIncassi()"></div>
       <button class="bx" onclick="aggiungiSpesa()">+ Aggiungi spesa (bar o altro)</button>
     </div>
@@ -459,7 +453,7 @@ async function vistaIncassi(){
     </div>
     <div class="box riep"><h2>Riepilogo</h2>
       <div><span>Contanti</span><span id="r-inc"></span></div>
-      <div><span>% piscina</span><span id="r-perc"></span></div>
+      <div><span>% sede</span><span id="r-perc"></span></div>
       <div><span>Spese</span><span id="r-spese"></span></div>
       <div><span>Compensi</span><span id="r-comp"></span></div>
       <div class="netto"><span>Contanti che restano</span><span id="r-netto"></span></div>
@@ -578,8 +572,10 @@ function vistaCal(){
       + (tg.length>4?`<button class="pill piu" onclick="apriGiorno('${d}')">+${tg.length-3}</button>`:'')
       + '</div></div>';
   }
-  h+='</div><button class="btnblocco" onclick="formBlocco()">Candidati a più giorni</button>'
-    +'<p class="intro" style="margin-top:8px;font-size:.88rem">Tocca M, P o G per candidarti (diventa pieno ✓), ritocca per toglierti. Tocca il numero del giorno per vedere orari e squadra. ★ = sei in squadra.</p>';
+  h+= S.mieiTipo==='turni'
+    ? '</div><p class="intro" style="margin-top:8px;font-size:.88rem">★ = sei in squadra. Tocca il numero del giorno per vedere orari, indirizzo e squadra. Per darti disponibile per altri turni tocca <b>Disponibilità</b>.</p>'
+    : '</div><button class="btnblocco" onclick="formBlocco()">Candidati a più giorni</button>'
+    +'<p class="intro" style="margin-top:8px;font-size:.88rem">Tocca M, P o G per darti disponibile (diventa pieno ✓), ritocca per toglierti. Tocca il numero del giorno per vedere orari e squadra. ★ = sei in squadra.</p>';
   m.innerHTML=h;
 }
 
