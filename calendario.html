@@ -79,7 +79,6 @@ main{max-width:640px;margin:0 auto;padding:16px}
 .az .btnpri{padding:10px}
 .az .btnsec{padding:10px}
 .stato-io{font-weight:700;color:var(--ok)}
-.stato-io.no{color:var(--muted)}
 .stato-io.attesa{color:var(--ink);margin-bottom:8px}
 .risp{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .risp .btnsec{margin-top:0;border-style:solid}
@@ -259,6 +258,9 @@ function raggruppa(lista){
   const mieiSq=lista.filter(t=>t.pubblicato && !t.annullato && t.squadra.some(sonoIo));
   const occupato=t=>mieiSq.some(x=>x.id!==t.id && x.data===t.data && hm(x.ora_inizio)<hm(t.ora_fine) && hm(t.ora_inizio)<hm(x.ora_fine));
   lista=lista.filter(t=>t.piscina!==NOME_NASCOSTO || (!t.pubblicato && !occupato(t)));
+  // tutte le sedi: a squadra pubblicata chi non è in squadra non vede più il turno (resta visibile se annullato,
+  // e restano i turni dei colleghi dello stesso evento che arrivano con la squadra quando lui lavora quel giorno)
+  lista=lista.filter(t=>!t.pubblicato || t.annullato || t.squadra.length);
   for(const t of lista){
     if(t.piscina!==NOME_NASCOSTO){ out.push(t); continue; }
     const k=t.data+'_'+fasciaDi(t); (gruppi[k]=gruppi[k]||[]).push(t);
@@ -393,10 +395,7 @@ function scheda(t){
   if(t.annullato) azione='';
   else if(ore<=0) azione=`<p class="note48">${t.data<oggiStr()?'Turno concluso.':'Turno già iniziato.'}${sq?' Eri in squadra.':''}</p>`;
   else if(!cand && !sq) azione=`<button class="btnpri" onclick="candida('${t.id}',true)">Mi candido</button>`;
-  // squadra pubblicata senza di lui: lo diciamo chiaro, invece di "Ti sei candidato"
-  else if(libero) azione=`<div class="stato-io no">Squadra pubblicata: questa volta non sei in squadra</div>`
-    + '<p class="note48">Grazie per la disponibilità. Se vuoi, puoi togliere la candidatura ritoccando il turno nel Calendario.</p>';
-  else if(ore>48) azione=`<div class="stato-io">✓ ${sq?'Sei in squadra':'Ti sei candidato'}</div>`
+  else if(ore>48 || libero) azione=`<div class="stato-io">✓ ${sq?'Sei in squadra':'Ti sei candidato'}</div>`
     + '<p class="note48">Per toglierti ritocca il turno nel Calendario.</p>';
   else azione=`<div class="stato-io">✓ ${sq?'Sei in squadra':'Ti sei candidato'}</div><p class="note48">Mancano meno di 48 ore: per ritirarti avvisa Betty.</p>
     <a class="btnwa" target="_blank" rel="noopener" href="${linkWa('Ciao Betty, sono '+S.io.nome+'. Non riesco a fare il turno '+descrTurno(t)+': puoi togliermi?')}">Scrivi a Betty su WhatsApp</a>`;
