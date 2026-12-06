@@ -785,7 +785,7 @@ function cardEvento(e, turni, solo){
   const fasce=e ? testoFasce(e) : '';
   const completo=eventoCompleto(validi);
   let h=`<div class="evento ${completo?'completo':''}" style="--c:${coloreSede(p)}">
-    <div class="ev-head"><div><b>${esc(e?.nome||p.nome)}</b>${completo?`<span class="ev-ok">✓ Squadre complete${pubb<validi.length?' · da pubblicare':''}</span>`:''}${e && e.nome && e.nome!==p.nome?` <span class="note">${esc(p.nome)}</span>`:''}
+    <div class="ev-head"><div><b>${esc(e?.nome||p.nome)}</b>${completo?`<span class="ev-ok">✓ Squadre e postazioni complete${pubb<validi.length?' · da pubblicare':''}</span>`:''}${e && e.nome && e.nome!==p.nome?` <span class="note">${esc(p.nome)}</span>`:''}
       <div class="note">${e?periodoEvento(e)+(fasce?' · '+fasce:'')+' · '+e.fotografi+' foto + '+e.stampatori+' stampa':'Turni senza evento'}</div>
       ${e && !S.postMancanti?`<div class="note">🖨 Postazioni: ${postDiEvento(e).length?testoPostEvento(e)+(!haCentrale(e)?' · <span style="color:var(--warn)">nessuna centrale</span>':''):'<span style="color:var(--warn)">nessuna assegnata</span>'}</div>`:''}</div></div>
     <div class="ev-stat"><span>${turni.length} turni questo mese</span>${validi.length?`${statCand}<span>squadre pubblicate ${pubb}/${validi.length}</span>`:''}${ann?`<span class="ko">annullati ${ann}</span>`:''}</div>
@@ -802,8 +802,11 @@ function cardEvento(e, turni, solo){
 }
 // squadra completa = assegnati tutti i fotografi e gli stampatori richiesti (pubblicata o no)
 function turnoCompleto(t){ const a=analisiTurno(t); return a.nF>=(t.fotografi||0) && a.nS>=(t.stampatori||0) && a.ass.length>0; }
-// evento completo = tutti i suoi turni non annullati hanno la squadra completa
-function eventoCompleto(validi){ return validi.length>0 && validi.every(turnoCompleto); }
+// postazioni a posto = l'evento del turno ha postazioni assegnate e tra queste c'è la centrale
+// (turni senza evento non possono averne; se la tabella postazioni manca il controllo si salta)
+function postazioniOk(t){ if(S.postMancanti || !t.evento_id) return true; return haCentrale(eventoById(t.evento_id)); }
+// evento/giornata completi (verde) = tutti i turni non annullati hanno la squadra completa E le postazioni assegnate
+function eventoCompleto(validi){ return validi.length>0 && validi.every(t=>turnoCompleto(t) && postazioniOk(t)); }
 // una riga per turno: il dettaglio con tutti i bottoni si apre toccandola
 function rigaTurno(t){
   const a=analisiTurno(t), nc=S.cand.filter(k=>k.turno_id===t.id).length;
