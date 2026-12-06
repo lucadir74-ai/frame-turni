@@ -820,7 +820,7 @@ function rigaTurno(t){
   if(t.annullato) return `<button class="rg ann" onclick="apriTurno('${t.id}')"><span class="or">${ore}</span><span class="stato ann">Annullato${t.motivo_annullo?' · '+esc(t.motivo_annullo):''}</span><span class="sp"></span><span class="chev">›</span></button>`;
   const cls=(n,r)=> n>=r ? 'pieno' : 'manca';
   const daConf = t.data<=oggi() && a.ass.length && !t.presenze_ok;
-  return `<button class="rg ${a.nF>=(t.fotografi||0) && a.nS>=(t.stampatori||0) && a.ass.length?'completo':''}" onclick="apriTurno('${t.id}')"><span class="or">${ore}</span>
+  return `<button class="rg ${turnoCompleto(t) && postazioniOk(t)?'completo':''}" onclick="apriTurno('${t.id}')"><span class="or">${ore}</span>
     <span class="${cls(a.nF,t.fotografi)}">Foto ${a.nF}/${t.fotografi}</span><span class="${cls(a.nS,t.stampatori)}">Stampa ${a.nS}/${t.stampatori}</span>
     <span class="pp">${nc} ${nc===1?'candidato':'candidati'}</span>
     ${a.avvisi.length?'<span class="manca" title="'+esc(a.avvisi.join('; '))+'">⚠</span>':''}${daConf?'<span class="manca">presenze?</span>':''}
@@ -2978,7 +2978,7 @@ function calendarioCand(turni){
           const p=piscinaById(t.piscina_id)||{nome:'?'}; const k=S.cand.filter(x=>x.turno_id===t.id); const posti=(t.fotografi||0)+(t.stampatori||0);
           const nomi=k.map(x=>{ const sq=S.ass.some(a=>a.turno_id===t.id&&a.collaboratore_id===x.collaboratore_id); return (sq?'★':'')+esc(nomeC(x.collaboratore_id).split(' ')[0]); });
           const lett=fasciaDi(t);
-          return `<div class="cr ${t.annullato?'ann':turnoCompleto(t)?'completo':''}" style="--c:${coloreSede(p)}" title="${esc(p.nome)} ${hm(t.ora_inizio)}–${hm(t.ora_fine)}">
+          return `<div class="cr ${t.annullato?'ann':turnoCompleto(t)&&postazioniOk(t)?'completo':''}" style="--c:${coloreSede(p)}" title="${esc(p.nome)} ${hm(t.ora_inizio)}–${hm(t.ora_fine)}">
             <b>${lett}</b><span class="${t.annullato?'':k.length>=posti&&!fb.corti.has(t.id)?'pieno':'manca'}">${t.annullato?'annull.':k.length+'/'+posti}</span>
             <span class="nm">${nomi.slice(0,3).join(', ')}${nomi.length>3?' +'+(nomi.length-3):''}</span></div>`;
         }).join('') + '</div>';
@@ -3044,7 +3044,8 @@ function renderGC(){
     const stato = t.annullato ? '<span class="stato ann">Annullato</span>'
       : t.pubblicato ? '<span class="stato pubb">✓ Squadra pubblicata</span>' : '<span class="stato bozza">Squadra da pubblicare</span>';
     const ok = !t.annullato && turnoCompleto(t);
-    return `<div class="gct ${t.annullato?'':t.pubblicato?'pubb':'bozza'} ${ok?'completo':''}" data-t="${t.id}" style="border-left:6px solid ${coloreSede(p)}">
+    // scheda verde solo se oltre alla squadra l'evento ha le postazioni con la centrale
+    return `<div class="gct ${t.annullato?'':t.pubblicato?'pubb':'bozza'} ${ok&&postazioniOk(t)?'completo':''}" data-t="${t.id}" style="border-left:6px solid ${coloreSede(p)}">
       <div class="t-head"><b>${esc(p.nome)}</b><span class="t-ora">${hm(t.ora_inizio)}–${hm(t.ora_fine)}</span> ${ok?'<span class="sq-ok">✓ Squadra completa</span>':''} ${stato}</div>
       <div class="note">Servono ${t.fotografi} foto + ${t.stampatori} stampa · candidati <b>${k.length}</b>${nFuori?' (di cui '+nFuori+' già in squadra altrove)':''} · in squadra <b class="${nF>=t.fotografi&&nS>=t.stampatori?'okc':'koc'}">${ass.length}/${posti}</b> (foto ${nF}/${t.fotografi}, stampa ${nS}/${t.stampatori})</div>
       ${t.annullato?'':`<button type="button" class="gc-apri" aria-expanded="${S.gcAperti.has(t.id)}" onclick="apriListaGC('${t.id}')">${S.gcAperti.has(t.id)?'Nascondi':'Mostra'} candidati e squadra <span class="note">(${new Set([...k.map(x=>x.collaboratore_id),...ass.map(a=>a.collaboratore_id)]).size})</span><span class="sp"></span><span class="fr">▾</span></button>
