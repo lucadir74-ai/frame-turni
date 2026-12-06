@@ -3408,7 +3408,7 @@ function rigaPostTurno(t, giorno){
   if(S.postMancanti || t.annullato || !t.evento_id) return '';
   const e=eventoById(t.evento_id); if(!e) return '';
   const n=postDiEvento(e).length;
-  return `<div class="gca" style="margin-top:6px;align-items:center"><span class="note">🖨 Postazioni dell'evento: ${n?testoPostEvento(e):'<span style="color:var(--warn)">nessuna</span>'}</span>
+  return `<div class="gca" style="margin-top:6px;align-items:center"><span class="note" style="font-size:1.02rem;margin-top:0">🖨 Postazioni dell'evento: ${n?testoPostEvento(e):'<b style="color:var(--red)">nessuna</b>'}</span>
     <button type="button" class="btn pic" onclick="formPostEvento('${e.id}'${giorno?`,'${giorno}'`:''})">${n?'Cambia':'Assegna postazioni'}</button></div>`;
 }
 function eventoById(id){ return (S.eventi||[]).find(e=>e.id===id); }
