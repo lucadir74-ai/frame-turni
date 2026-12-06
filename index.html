@@ -333,6 +333,7 @@ dialog::backdrop{background:rgba(18,48,58,.45)}
 .link-btn{background:none;border:0;padding:0;margin-top:14px;color:var(--water);font-weight:600;text-decoration:underline;text-underline-offset:3px}
 #toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:8px;font-size:.92rem;display:none;z-index:50;max-width:92vw}
 #toast.err{background:var(--red)}
+#toast[popover]{top:auto;right:auto;margin:0;border:0;width:max-content;height:auto;overflow:visible;color:#fff}
 /* calendario posti dell'evento */
 dialog.largo{width:min(760px,96vw)}
 .ecb{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px}
@@ -401,7 +402,7 @@ dialog.largo{width:min(760px,96vw)}
 <body>
 <div id="app"></div>
 <dialog id="dlg"></dialog>
-<div id="toast" role="status"></div>
+<div id="toast" role="status" popover="manual"></div>
 
 <script>
 // URL e chiave del database stanno nel file config.js (separato, così gli aggiornamenti di index.html non li cancellano)
@@ -430,7 +431,10 @@ function selOra(name, val, o={}){
 }
 function stelle(n){ return '★'.repeat(n)+'☆'.repeat(5-n); }
 function puntini(n){ return '<span class="imp" title="Importanza '+n+' su 5">'+[1,2,3,4,5].map(i=>'<i class="'+(i<=n?'on':'')+'"></i>').join('')+'</span>'; }
-function toast(msg, err){ const t=document.getElementById('toast'); t.textContent=msg; t.className=err?'err':''; t.style.display='block'; clearTimeout(toast._t); toast._t=setTimeout(()=>t.style.display='none', err?6000:2500); }
+// il toast è un popover: così sta nel "top layer" sopra le finestre <dialog> aperte (prima finiva sotto)
+function toast(msg, err){ const t=document.getElementById('toast'); t.textContent=msg; t.className=err?'err':''; t.style.display='block';
+  if(t.showPopover){ try{t.hidePopover()}catch(_){} try{t.showPopover()}catch(_){} }
+  clearTimeout(toast._t); toast._t=setTimeout(()=>{ t.style.display='none'; if(t.hidePopover){ try{t.hidePopover()}catch(_){} } }, err?6000:2500); }
 function errore(e){
   if(!e) return false;
   let m = e.message || String(e);
