@@ -104,6 +104,7 @@ main{max-width:1100px;margin:0 auto;padding:16px}
 .ritiri{background:#FBE9EA;border:1px solid #F0C4C7;border-radius:10px;padding:10px 14px;margin:0 0 14px;color:var(--red)}
 .attese{background:#FFF6D6;border:1px solid #F0D98A;border-radius:10px;padding:10px 14px;margin:0 0 14px}
 .attese .rit{margin-top:6px}
+details.attese>summary{cursor:pointer}
 .ritiri .rit{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:6px;color:var(--ink)}
 .griglia .fx button.sq{border-color:var(--water);background:var(--water);color:#fff}
 .griglia .pisc .pieno{color:var(--ok);font-weight:700}
@@ -743,9 +744,10 @@ function vistaTurni(){
     <button class="btn" onclick="formLinkCalendario()">Link calendario</button><button class="btn" ${bozze?'':'disabled'} onclick="formProponi(false)">Proponi squadre</button><button class="btn" ${bozze?'':'disabled'} onclick="pubblicaMese()">Pubblica ${bozze||''} squadre del mese</button><button class="btn" onclick="formModificaBlocco()">Modifica più turni</button></div></div><button class="btn pri" onclick="formTurno()">Nuovo evento</button>`);
   if(S.ritiri && S.ritiri.length) h+=htmlRitiri();
   const sr=senzaRisposta();
-  if(sr.length) h+='<div class="attese"><b>Non hanno ancora risposto (da più di 24 ore)</b>'+sr.map(({a,t})=>{ const c=collabById(a.collaboratore_id)||{nome:'?'};
+  // lista a scomparsa: chiusa di base, si apre cliccando il titolo
+  if(sr.length) h+='<details class="attese"><summary><b>Non hanno ancora risposto (da più di 24 ore): '+sr.length+'</b></summary>'+sr.map(({a,t})=>{ const c=collabById(a.collaboratore_id)||{nome:'?'};
     return `<div class="rit"><span>${esc(c.nome)} · <b>${esc((piscinaById(t.piscina_id)||{nome:'?'}).nome)}</b>, ${nomeGiorno(t.data)} ${hm(t.ora_inizio)}–${hm(t.ora_fine)}</span></div>`; }).join('')
-    +'<div class="azioni" style="margin-top:8px"><button class="btn pic pri" onclick="avvisaSenzaRisposta()">Riscrivi su WhatsApp</button></div></div>';
+    +'<div class="azioni" style="margin-top:8px"><button class="btn pic pri" onclick="avvisaSenzaRisposta()">Riscrivi su WhatsApp</button></div></details>';
   if(!S.piscine.some(p=>p.attiva)){ m.innerHTML=h+'<div class="vuoto">Prima inserisci le sedi nella scheda Sedi, poi potrai creare gli eventi.</div>'; return; }
   const eventi=[...(S.eventi||[])].sort((x,y)=>x.data_inizio.localeCompare(y.data_inizio));
   const senza=S.turni.filter(t=>!t.evento_id || !eventi.some(e=>e.id===t.evento_id));
