@@ -315,6 +315,20 @@ dialog::backdrop{background:rgba(18,48,58,.45)}
 
 .cand{display:grid;grid-template-columns:1fr auto;gap:4px 10px;padding:10px 0;border-bottom:1px solid var(--line);align-items:center}
 .cand .n{font-weight:600}
+/* chat (scheda Messaggi) */
+.chat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;max-height:60vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+.chat .msg{max-width:78%;align-self:flex-start;background:#F1F1F3;border-radius:12px;padding:7px 11px}
+.chat .msg.mio{align-self:flex-end;background:#FDE6F2}
+.chat .msg .chi{font-size:.78rem;font-weight:700;color:var(--water)}
+.chat .msg .txt{white-space:pre-wrap;overflow-wrap:anywhere}
+.chat .msg .txt a{color:#0b63c5}
+.chat .msg .ora{font-size:.72rem;color:var(--muted);text-align:right;display:flex;gap:8px;justify-content:flex-end;align-items:center}
+.chat .msg .ora button{border:0;background:none;color:var(--muted);padding:0;font-size:.72rem;text-decoration:underline}
+.chat .msg.canc .txt{font-style:italic;color:var(--muted)}
+.chat-scrivi{display:flex;gap:8px;margin-top:10px;align-items:flex-end}
+.chat-scrivi textarea{flex:1;border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;resize:vertical;min-height:44px}
+.membri-lista{max-height:46vh;overflow-y:auto;border:1px solid var(--line);border-radius:8px;padding:4px 10px;margin-top:8px}
+.membri-lista label{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
 .gruppo-box{background:#E7F3EC;border:1px solid #BFE0CB;border-radius:10px;padding:10px 12px}
 .gruppo-box .cand:last-child{border-bottom:0}
 .img-prev{display:flex;gap:8px;overflow-x:auto}
@@ -691,7 +705,7 @@ async function ricarica(){ await caricaMese(); disegna(); }
 
 // ---------- struttura ----------
 function disegna(){
-  const tabs=[['turni','Eventi'],['disponibilita','Candidature'],['collaboratori','Collaboratori'],['piscine','Sedi'],['postazioni','Postazioni'],['incassi','Incassi'],['riepilogo','Riepilogo']];
+  const tabs=[['turni','Eventi'],['disponibilita','Candidature'],['collaboratori','Collaboratori'],['messaggi','Messaggi'],['piscine','Sedi'],['postazioni','Postazioni'],['incassi','Incassi'],['riepilogo','Riepilogo']];
   document.getElementById('app').innerHTML = `
   <header>
     <div class="top"><img class="logo" src="logo-bianco.png" alt="Frame About You"><h1>Turni</h1><span class="chi">${esc(S.me.nome)}</span><button onclick="esci()">Esci</button></div>
@@ -699,7 +713,7 @@ function disegna(){
     <div class="corsia"></div>
   </header>
   <main id="main"></main>`;
-  ({turni:vistaTurni, disponibilita:vistaDisp, collaboratori:vistaCollab, piscine:vistaPiscine, postazioni:vistaPostazioni, incassi:vistaIncassiRep, riepilogo:vistaRiepilogo})[S.tab]();
+  ({turni:vistaTurni, disponibilita:vistaDisp, collaboratori:vistaCollab, messaggi:vistaMessaggi, piscine:vistaPiscine, postazioni:vistaPostazioni, incassi:vistaIncassiRep, riepilogo:vistaRiepilogo})[S.tab]();
   // se il dettaglio di un turno è aperto, lo aggiorna con i dati nuovi (o lo chiude se il turno non esiste più)
   const d=document.getElementById('dlg');
   if(d.open && d.dataset.tipo==='turno'){ const t=S.turni.find(x=>x.id===S.turnoAperto); if(t) d.querySelector('.dlg-b').innerHTML=cardTurno(t); else chiudiDialog(); }
@@ -3282,6 +3296,169 @@ async function eliminaCollab(id){
   if(!confirm('Eliminare '+c.nome+'? Se ha già lavorato in qualche turno non si può: in quel caso togli la spunta “Attivo”.')) return;
   if(errore((await sb.from('tp_collaboratori').delete().eq('id',id)).error)) return;
   chiudiDialog(); toast('Collaboratore eliminato.'); caricaTutto();
+}
+
+// ---------- MESSAGGI (chat interna, sql-chat.sql) ----------
+// Gli organizzatori vedono tutti i gruppi, scelgono chi c'è dentro e scrivono. I ragazzi leggono e scrivono dal calendario
+// (scheda Messaggi), solo nei gruppi in cui sono. Solo testo: i link diventano cliccabili. Gruppo "solo avvisi" = scrivono solo gli organizzatori.
+S.chat = { aperto:null, gruppi:[], membri:[], ultimi:{}, msg:[], firma:'' };
+function testoChatOrg(t){ return esc(t).replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g, '<a href="$1" target="_blank" rel="noopener">$1</a>'); }
+function oraChatOrg(iso){ const d=new Date(iso), oggi=new Date(); const h=d.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});
+  return d.toDateString()===oggi.toDateString() ? h : d.toLocaleDateString('it-IT',{day:'numeric',month:'short'})+' '+h; }
+function lettoChat(gid, v){ const k='ft_chat_letto_'+gid; try{ if(v) localStorage.setItem(k,v); return localStorage.getItem(k)||''; }catch(e){ return ''; } }
+async function caricaChat(){
+  const [g,m,k]=await Promise.all([
+    sb.from('tp_chat_gruppi').select('*').order('creato'),
+    sb.from('tp_chat_membri').select('gruppo_id,collaboratore_id'),
+    sb.from('tp_chat_messaggi').select('gruppo_id,creato,autore_id,cancellato').order('creato',{ascending:false}).limit(2000)]);
+  if(g.error || m.error || k.error){ S.chat.manca=true; return false; }
+  S.chat.manca=false; S.chat.gruppi=g.data; S.chat.membri=m.data;
+  // per ogni gruppo: ora dell'ultimo messaggio e quanti arrivati dopo l'ultima volta che l'ho aperto (da questo computer)
+  const u={}; for(const x of k.data){ const r=(u[x.gruppo_id]=u[x.gruppo_id]||{ultimo:x.creato,nuovi:0});
+    if(!x.cancellato && x.autore_id!==S.me.id && x.creato>lettoChat(x.gruppo_id)) r.nuovi++; }
+  S.chat.ultimi=u; return true;
+}
+const membriChat = gid => S.chat.membri.filter(m=>m.gruppo_id===gid).map(m=>collabById(m.collaboratore_id)).filter(Boolean);
+async function vistaMessaggi(){
+  const m=document.getElementById('main');
+  if(S.chat.aperto && S.chat.gruppi.some(g=>g.id===S.chat.aperto)){ vistaChatGruppo(); avviaGiroChatOrg(); return; }
+  // la lista si rilegge ogni volta, così si vedono i messaggi nuovi arrivati dai ragazzi
+  if(!S.chat.caricato) m.innerHTML='<div class="vuoto">Carico i messaggi…</div>';
+  S.chat.caricato=true; await caricaChat(); if(S.tab!=='messaggi' || S.chat.aperto) return;
+  if(S.chat.manca){ m.innerHTML='<div class="vuoto">La chat non è ancora attiva: va incollato <b>sql-chat.sql</b> nel SQL editor di Supabase.</div>'; return; }
+  const ord=[...S.chat.gruppi].sort((a,b)=>(a.archiviato-b.archiviato) || String(S.chat.ultimi[b.id]?.ultimo||b.creato).localeCompare(String(S.chat.ultimi[a.id]?.ultimo||a.creato)));
+  let h='<div class="barra"><span class="note" style="margin-right:auto">Gruppi di messaggi con i collaboratori: li leggono nel calendario, scheda <b>Messaggi</b>. Solo testo e link.</span><button class="btn pri" onclick="formChatGruppo()">Nuovo gruppo</button></div>';
+  if(!ord.length) h+='<div class="vuoto">Nessun gruppo. Creane uno: per esempio "Christmas World" con chi lavora lì, oppure "Avvisi piscine" per orari e indirizzi.</div>';
+  h+='<div class="lista">'+ord.map(g=>{ const u=S.chat.ultimi[g.id], n=membriChat(g.id).length;
+    return `<div class="riga ${g.archiviato?'off':''}" style="cursor:pointer" onclick="apriChatGruppo('${g.id}')">
+      <b>${esc(g.nome)}</b>${g.solo_org?'<span class="tag" title="Scrivono solo gli organizzatori">solo avvisi</span>':''}${g.archiviato?'<span class="tag">archiviato</span>':''}
+      ${u&&u.nuovi?`<span class="tag" style="background:var(--water);color:#fff;border-color:var(--water)">${u.nuovi} ${u.nuovi===1?'nuovo':'nuovi'}</span>`:''}
+      <span class="info">${n} ${n===1?'persona':'persone'}${u?' · ultimo messaggio '+oraChatOrg(u.ultimo):' · nessun messaggio'}</span>
+      <button class="btn pic">Apri</button></div>`; }).join('')+'</div>';
+  m.innerHTML=h;
+}
+async function apriChatGruppo(id){ S.chat.aperto=id; S.chat.msg=[]; S.chat.firma=''; await caricaMessaggiGruppo(); vistaChatGruppo(); avviaGiroChatOrg(); }
+function chiudiChatGruppo(){ S.chat.aperto=null; clearInterval(S.chat.giro); vistaMessaggi(); }
+async function caricaMessaggiGruppo(){
+  const id=S.chat.aperto; if(!id) return false;
+  const { data, error } = await sb.from('tp_chat_messaggi').select('*').eq('gruppo_id',id).order('creato',{ascending:false}).limit(200);
+  if(error || id!==S.chat.aperto) return false;
+  const firma=data.map(x=>x.id+(x.cancellato?'x':'')).join();
+  if(firma===S.chat.firma) return false;          // niente di nuovo: non si ridisegna (così non salta il testo che si sta scrivendo)
+  S.chat.firma=firma; S.chat.msg=data.reverse();
+  if(data.length) lettoChat(id, S.chat.msg[S.chat.msg.length-1].creato);
+  return true;
+}
+function vistaChatGruppo(){
+  const g=S.chat.gruppi.find(x=>x.id===S.chat.aperto), m=document.getElementById('main'); if(!g||!m) return;
+  const vecchio=document.getElementById('chatTesto'), bozza=vecchio?vecchio.value:'';
+  const membri=membriChat(g.id);
+  m.innerHTML=`<div class="barra"><button class="btn pic" onclick="chiudiChatGruppo()">‹ Gruppi</button>
+      <b style="font:700 1.15rem var(--fc);margin-right:auto">${esc(g.nome)}${g.solo_org?' <span class="tag">solo avvisi</span>':''}${g.archiviato?' <span class="tag">archiviato</span>':''}</b>
+      <button class="btn pic" onclick="formChatMembri('${g.id}')">Persone (${membri.length})</button>
+      <button class="btn pic" onclick="avvisaGruppoWa('${g.id}')" title="Manda su WhatsApp un avviso che c'è un messaggio nuovo">Avvisa su WhatsApp</button>
+      <button class="btn pic" onclick="formChatGruppo('${g.id}')">Impostazioni</button></div>
+    ${g.descrizione?`<p class="note" style="margin:-6px 0 10px">${testoChatOrg(g.descrizione)}</p>`:''}
+    <div class="chat" id="chatLista">${S.chat.msg.length?S.chat.msg.map(rigaChatOrg).join(''):'<div class="note" style="text-align:center">Nessun messaggio. Scrivi il primo qui sotto.</div>'}</div>
+    ${g.archiviato?'<p class="note">Gruppo archiviato: i ragazzi non lo vedono più. Per riattivarlo vai su Impostazioni.</p>'
+      :`<form class="chat-scrivi" onsubmit="mandaChatOrg(event)"><textarea id="chatTesto" rows="2" maxlength="2000" placeholder="Scrivi un messaggio… (i link diventano cliccabili)"></textarea><button class="btn pri">Invia</button></form>`}`;
+  const t=document.getElementById('chatTesto'); if(t){ t.value=bozza; t.onkeydown=e=>{ if(e.key==='Enter' && (e.ctrlKey||e.metaKey)) mandaChatOrg(e); }; }
+  const l=document.getElementById('chatLista'); l.scrollTop=l.scrollHeight;
+}
+// rifà solo l'elenco dei messaggi (la casella di scrittura resta com'è, con il cursore dentro)
+function ridisegnaChat(){
+  const l=document.getElementById('chatLista'); if(!l) return vistaChatGruppo();
+  const inFondo = l.scrollTop + l.clientHeight >= l.scrollHeight - 60;
+  l.innerHTML = S.chat.msg.length ? S.chat.msg.map(rigaChatOrg).join('') : '<div class="note" style="text-align:center">Nessun messaggio. Scrivi il primo qui sotto.</div>';
+  if(inFondo) l.scrollTop = l.scrollHeight;
+}
+function rigaChatOrg(x){
+  const c=collabById(x.autore_id), mio=x.autore_id===S.me.id;
+  return `<div class="msg ${mio?'mio':''} ${x.cancellato?'canc':''}">${mio?'':`<div class="chi">${esc(c?c.nome:'—')}</div>`}
+    <div class="txt">${x.cancellato?'Messaggio cancellato':testoChatOrg(x.testo)}</div>
+    <div class="ora">${x.cancellato?'':`<button type="button" onclick="cancellaChatOrg('${x.id}')">cancella</button>`}${oraChatOrg(x.creato)}</div></div>`;
+}
+async function mandaChatOrg(ev){
+  ev.preventDefault(); const t=document.getElementById('chatTesto'), testo=(t.value||'').trim(); if(!testo) return;
+  const b=document.querySelector('.chat-scrivi button'); b.disabled=true;
+  const { error } = await sb.from('tp_chat_messaggi').insert({ gruppo_id:S.chat.aperto, testo });
+  b.disabled=false; if(errore(error)) return;
+  t.value=''; await caricaMessaggiGruppo(); ridisegnaChat(); const l=document.getElementById('chatLista'); if(l) l.scrollTop=l.scrollHeight; t.focus();
+}
+async function cancellaChatOrg(id){
+  if(!confirm('Cancellare questo messaggio? I ragazzi vedranno "Messaggio cancellato".')) return;
+  if(errore((await sb.from('tp_chat_messaggi').update({ cancellato:true }).eq('id',id)).error)) return;
+  await caricaMessaggiGruppo(); ridisegnaChat();
+}
+// finché il gruppo è aperto e la pagina è in primo piano, ogni 5 secondi guarda se ci sono messaggi nuovi
+function avviaGiroChatOrg(){
+  clearInterval(S.chat.giro);
+  S.chat.giro=setInterval(async ()=>{
+    if(S.tab!=='messaggi' || !S.chat.aperto){ clearInterval(S.chat.giro); return; }
+    if(document.visibilityState!=='visible' || document.getElementById('dlg').open) return;
+    if(await caricaMessaggiGruppo()) ridisegnaChat();
+  }, 5000);
+}
+// per ora le notifiche sul telefono non ci sono: questo manda nel WhatsApp un avviso con il link alla scheda Messaggi
+function avvisaGruppoWa(id){
+  const g=S.chat.gruppi.find(x=>x.id===id);
+  const link=new URL('calendario.html?vista=messaggi', location.href).href;
+  window.open('https://wa.me/?text='+encodeURIComponent('Nuovo messaggio nel gruppo «'+g.nome+'» di Frame About You. Lo trovi nel calendario, scheda Messaggi: '+link),'_blank','noopener');
+}
+function formChatGruppo(id){
+  const g = id ? S.chat.gruppi.find(x=>x.id===id) : null;
+  apriDialog(g?'Impostazioni del gruppo':'Nuovo gruppo', `
+    <label class="campo"><span>Nome</span><input name="nome" maxlength="60" required value="${esc(g?.nome)}" placeholder="es. Christmas World, Avvisi piscine"></label>
+    <label class="campo"><span>Descrizione (facoltativa)</span><textarea name="descrizione" rows="2" maxlength="500" placeholder="es. Orari, indirizzi e cose da sapere">${esc(g?.descrizione)}</textarea></label>
+    <label class="spunta"><input type="checkbox" name="solo_org" ${g?.solo_org?'checked':''}> Solo avvisi: scrivono solo gli organizzatori, i ragazzi leggono</label>
+    ${g?`<label class="spunta"><input type="checkbox" name="archiviato" ${g.archiviato?'checked':''}> Archiviato (i ragazzi non lo vedono più; i messaggi restano)</label>
+      <button type="button" class="btn pic del" onclick="eliminaChatGruppo('${g.id}')">Elimina il gruppo e tutti i messaggi</button>`:''}`,
+  async f=>{
+    const rec={ nome:f.nome.value.trim(), descrizione:f.descrizione.value.trim()||null, solo_org:f.solo_org.checked };
+    if(g) rec.archiviato=f.archiviato.checked;
+    if(!rec.nome){ toast('Scrivi il nome del gruppo.',true); return false; }
+    const r = g ? await sb.from('tp_chat_gruppi').update(rec).eq('id',g.id).select().single()
+                : await sb.from('tp_chat_gruppi').insert({ ...rec, creato_da:S.me.id }).select().single();
+    if(errore(r.error)) return false;
+    await caricaChat();
+    if(!g){ S.chat.aperto=r.data.id; S.chat.msg=[]; S.chat.firma=''; setTimeout(()=>formChatMembri(r.data.id, true), 0); }
+    vistaMessaggi(); if(S.chat.aperto) avviaGiroChatOrg();
+  }, g?'Salva':'Crea e scegli le persone');
+}
+async function eliminaChatGruppo(id){
+  const g=S.chat.gruppi.find(x=>x.id===id);
+  if(!confirm('Eliminare il gruppo «'+g.nome+'» e TUTTI i suoi messaggi? Non si può annullare. (Per nasconderlo soltanto, usa "Archiviato".)')) return;
+  if(errore((await sb.from('tp_chat_gruppi').delete().eq('id',id)).error)) return;
+  chiudiDialog(); S.chat.aperto=null; await caricaChat(); toast('Gruppo eliminato.'); vistaMessaggi();
+}
+function formChatMembri(gid, nuovo){
+  const g=S.chat.gruppi.find(x=>x.id===gid); const dentro=new Set(S.chat.membri.filter(m=>m.gruppo_id===gid).map(m=>m.collaboratore_id));
+  const att=S.collab.filter(c=>c.attivo).sort((a,b)=>a.nome.localeCompare(b.nome));
+  apriDialog('Persone nel gruppo «'+g.nome+'»', `
+    <p class="note" style="margin:0 0 8px">${nuovo?'Gruppo creato. ':''}Spunta chi deve vedere il gruppo nel calendario. Gli organizzatori vedono sempre tutti i gruppi da qui.</p>
+    <input id="cercaMembri" placeholder="Cerca un nome…" style="width:100%;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit" oninput="filtraMembri(this.value)">
+    <div class="azioni" style="margin:8px 0 0;flex-wrap:wrap">
+      <button type="button" class="btn pic" onclick="spuntaMembri('tutti')">Tutti</button>
+      <button type="button" class="btn pic" onclick="spuntaMembri('F')">Chi fa foto</button>
+      <button type="button" class="btn pic" onclick="spuntaMembri('S')">Chi fa stampa</button>
+      <button type="button" class="btn pic" onclick="spuntaMembri('nessuno')">Nessuno</button></div>
+    <div class="membri-lista">${att.map(c=>`<label data-nome="${esc(c.nome.toLowerCase())}" data-ruolo="${c.ruolo}"><input type="checkbox" name="m" value="${c.id}" ${dentro.has(c.id)?'checked':''}> ${esc(c.nome)} <span class="tag">${RUOLI[c.ruolo]||''}</span>${statoAccesso(c)}</label>`).join('')}</div>
+    <p class="note" id="contaMembri"></p>`,
+  async f=>{
+    const scelti=new Set([...f.querySelectorAll('input[name=m]:checked')].map(x=>x.value));
+    const da_aggiungere=[...scelti].filter(x=>!dentro.has(x)), da_togliere=[...dentro].filter(x=>!scelti.has(x));
+    if(da_aggiungere.length){ const r=await sb.from('tp_chat_membri').insert(da_aggiungere.map(c=>({ gruppo_id:gid, collaboratore_id:c }))); if(errore(r.error)) return false; }
+    if(da_togliere.length){ const r=await sb.from('tp_chat_membri').delete().eq('gruppo_id',gid).in('collaboratore_id',da_togliere); if(errore(r.error)) return false; }
+    await caricaChat(); toast('Persone salvate: '+scelti.size+'.'); if(S.tab==='messaggi') vistaMessaggi();
+  }, 'Salva');
+  contaMembri(); document.querySelector('.membri-lista').addEventListener('change', contaMembri);
+}
+function contaMembri(){ const n=document.querySelectorAll('.membri-lista input:checked').length, e=document.getElementById('contaMembri'); if(e) e.textContent=n+' '+(n===1?'persona scelta':'persone scelte')+'.'; }
+function filtraMembri(q){ q=q.trim().toLowerCase(); document.querySelectorAll('.membri-lista label').forEach(l=>l.style.display=!q||l.dataset.nome.includes(q)?'':'none'); }
+function spuntaMembri(k){
+  document.querySelectorAll('.membri-lista label').forEach(l=>{ const i=l.querySelector('input'), r=l.dataset.ruolo;
+    if(k==='tutti') i.checked=true; else if(k==='nessuno') i.checked=false; else if(r===k||r==='FS') i.checked=true; });
+  contaMembri();
 }
 
 // ---------- PISCINE ----------
