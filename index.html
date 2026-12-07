@@ -3215,7 +3215,13 @@ function formAccesso(id, codice){
   const c=collabById(id); const p=S.accessi[id]||{tel:0};
   const n=telefonoWa(c.telefono);
   const url=codice?linkAccesso(codice):'';
-  const testo='Ciao '+c.nome.split(' ')[0]+', questo è il tuo link personale per il calendario dei turni di Frame About You: '+url+'\nAprilo dal tuo telefono. È solo tuo: non girarlo a nessuno.';
+  // istruzioni per salvare il calendario come app: su iPhone l'icona sulla Home non vede ciò che si è aperto in Safari,
+  // per questo il link si può incollare nel campo "Hai ricevuto un link personale?" (vale fino a 3 aperture)
+  const testo='Ciao '+c.nome.split(' ')[0]+', questo è il tuo link personale per il calendario dei turni di Frame About You:\n'+url
+    +'\n\nÈ solo tuo: non girarlo a nessuno.'
+    +'\n\n*Salva il calendario sul telefono*, così lo apri con un tocco come un\'app:'
+    +'\n• *iPhone*: apri il link con Safari → tasto Condividi (il quadrato con la freccia) → «Aggiungi alla schermata Home». Poi apri l\'icona: se ti chiede chi sei, copia questo link e incollalo nel campo in alto.'
+    +'\n• *Android*: apri il link con Chrome → menu ⋮ → «Aggiungi a schermata Home» (o «Installa app»).';
   apriDialog('Accesso di '+c.nome, `
     <p style="margin:0 0 10px">${p.tel
       ? `📱 <b>${p.tel===1?'1 telefono collegato':p.tel+' telefoni collegati'}</b>, ultimo accesso il ${new Date(p.visto).toLocaleDateString('it-IT',{day:'numeric',month:'long'})}.`
@@ -3227,7 +3233,7 @@ function formAccesso(id, codice){
           ${n?`<a class="btn pic pri" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${n}?text=${encodeURIComponent(testo)}">Manda su WhatsApp</a>`:''}
           <button type="button" class="btn pic" onclick="copia(${esc(JSON.stringify(url))})">Copia link</button></div>
         ${n?'':'<p class="note" style="margin:8px 0 0">Nella scheda non c\'è il telefono: copia il link e mandalo tu.</p>'}
-        <p class="note" style="margin:8px 0 0">Vale 14 giorni e si può aprire al massimo 3 volte (per esempio dal browser e dall'icona sulla schermata Home). I telefoni già collegati restano collegati.</p></div>`
+        <p class="note" style="margin:8px 0 0">Vale 14 giorni e si può aprire al massimo 3 volte (per esempio dal browser e dall'icona sulla schermata Home). I telefoni già collegati restano collegati. Il messaggio WhatsApp spiega anche come salvare il calendario sulla schermata Home (iPhone e Android).</p></div>`
       : `<p class="note" style="margin:0 0 10px">Il link personale serve a chi cambia telefono o non riesce più a entrare. Crearne uno nuovo annulla quello creato prima; i telefoni già collegati restano collegati.</p>
         <button type="button" class="btn pri" onclick="creaLinkAccesso('${id}')">Crea link personale</button>`}
     ${p.tel||p.link?`<p class="note" style="margin:16px 0 6px">Telefono perso o link finito a qualcun altro?</p>
