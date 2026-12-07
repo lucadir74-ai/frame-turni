@@ -414,7 +414,9 @@ async function vistaProfilo(){
   if(error || !p){ m.innerHTML='<div class="vuoto">'+(error && /tp_pub_profilo/.test(error.message||'') ? 'Il profilo non è ancora attivo: chiedi a Betty.' : 'Non riesco a caricare i tuoi dati. Riprova tra poco.')+'</div>'; return; }
   const r=(v,l)=>`<label><input type="radio" name="ruolo" value="${v}" ${p.ruolo===v?'checked':''} required>${l}</label>`;
   const a=(v,l)=>`<label><input type="radio" name="auto" value="${v}" ${(p.auto?'1':'0')===v?'checked':''} required>${l}</label>`;
-  m.innerHTML=`<form class="iscr" onsubmit="salvaProfilo(event)">
+  // con il codice di sessione il telefono è collegato con l'accesso personale (lo stesso "📱 collegato" che vedono gli organizzatori)
+  const collegato = S.sess ? `<p class="intro" style="border:1px solid #9bd3a8;border-radius:10px;padding:10px 12px;background:#eefaf1;color:#1d5e2c;margin:0 0 14px">📱 <b>Questo telefono è collegato</b> con il tuo accesso personale. Se lo cambi o lo perdi, chiedi agli organizzatori un link nuovo.</p>` : '';
+  m.innerHTML=`${collegato}<form class="iscr" onsubmit="salvaProfilo(event)">
     <div class="campo"><span>Nome</span><div class="fisso">${esc(p.nome)}</div><small class="note48" style="margin:0">Se è scritto male, chiedi a Betty di correggerlo.</small></div>
     <label class="campo"><span>Telefono</span><input name="telefono" type="tel" autocomplete="tel" required value="${esc(p.telefono)}"></label>
     <label class="campo"><span>Email</span><input name="email" type="email" autocomplete="email" required maxlength="120" value="${esc(p.email)}"></label>
