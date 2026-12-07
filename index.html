@@ -3157,6 +3157,7 @@ function vistaCollab(){
   const conta = S.collab.length ? `<span class="note" style="margin-right:auto"><b style="color:var(--ink);font-size:1rem">${S.collab.length} ${S.collab.length===1?'iscritto':'iscritti'}</b>`
     + `${nonAtt?` · ${att.length} ${att.length===1?'attivo':'attivi'}, ${nonAtt} non ${nonAtt===1?'attivo':'attivi'}`:''}${perRuolo?`<br>${esc(perRuolo)}`:''}</span>` : '<span class="spazio"></span>';
   let h='<div class="barra">'+conta+'<button class="btn pri" onclick="formCollab()">Nuovo collaboratore</button></div>';
+  h+=riquadroAccessi(att);
   if(!S.collab.length) h+='<div class="vuoto">Nessun collaboratore. Aggiungi il primo.</div>';
   // dal più recente iscritto in alto (a parità di data, in ordine di nome)
   const iscritto = c => c.created_at || c.creato || '';
@@ -3169,8 +3170,80 @@ function vistaCollab(){
     ${c.organizzatore?'<span class="tag">organizzatore</span>':''}
     ${c.attivo?'':'<span class="tag">non attivo</span>'}
     <span class="info">${[c.telefono,c.email].filter(Boolean).map(esc).join(', ')}${c.aggiornato_il?` · <span title="Dati cambiati dal ragazzo nel calendario">dati aggiornati il ${new Date(c.aggiornato_il).toLocaleDateString('it-IT',{day:'2-digit',month:'2-digit'})}</span>`:''}</span>
+    ${statoAccesso(c)}
+    ${c.attivo && S.accessi?`<button class="btn pic" onclick="formAccesso('${c.id}')">Accesso</button>`:''}
     <button class="btn pic" onclick="formCollab('${c.id}')">Modifica</button></div>`).join('')+'</div>';
   m.innerHTML=h;
+  if(S.accessi===undefined) caricaAccessi().then(()=>{ if(S.tab==='collaboratori' && !document.getElementById('dlg').open) vistaCollab(); });
+}
+
+// ---------- ACCESSO PERSONALE DEI COLLABORATORI (sql-accesso-personale.sql) ----------
+// Ogni telefono collegato ha un codice segreto (tp_sessioni). Chi cambia telefono riceve un link personale (tp_accessi)
+// che vale 14 giorni e si apre al massimo 3 volte. Senza lo script SQL, S.accessi resta null e qui non compare niente.
+async function caricaAccessi(){
+  const [s,a,i]=await Promise.all([
+    sb.from('tp_sessioni').select('collaboratore_id,ultimo_uso,annullata'),
+    sb.from('tp_accessi').select('collaboratore_id,creato,usi,annullato'),
+    sb.from('tp_impostazioni').select('chiave,valore')]);
+  if(s.error || a.error){ S.accessi=null; return; }
+  const per={};
+  for(const x of s.data){ if(x.annullata) continue; const p=(per[x.collaboratore_id]=per[x.collaboratore_id]||{tel:0,visto:null,link:null});
+    p.tel++; if(!p.visto || x.ultimo_uso>p.visto) p.visto=x.ultimo_uso; }
+  const limite=Date.now()-14*864e5;
+  for(const x of a.data){ if(x.annullato || x.usi>=3 || new Date(x.creato).getTime()<limite) continue;
+    (per[x.collaboratore_id]=per[x.collaboratore_id]||{tel:0,visto:null,link:null}).link=x; }
+  S.accessi=per;
+  S.accessoVecchio = !(i.data||[]).some(x=>x.chiave==='accesso_vecchio' && x.valore==='no');
+}
+function statoAccesso(c){
+  if(!S.accessi || !c.attivo) return '';
+  const p=S.accessi[c.id];
+  if(p && p.tel) return `<span class="tag" title="Telefoni collegati: ${p.tel} · ultimo accesso ${new Date(p.visto).toLocaleDateString('it-IT',{day:'2-digit',month:'2-digit'})}">📱 collegato</span>`;
+  if(p && p.link) return '<span class="tag" title="Link personale creato, non ancora aperto">link creato</span>';
+  return '<span class="tag" style="opacity:.6">non collegato</span>';
+}
+function riquadroAccessi(att){
+  if(!S.accessi) return '';
+  const coll=att.filter(c=>S.accessi[c.id]?.tel).length;
+  return `<p class="note" style="margin:0 0 10px">📱 <b>${coll} su ${att.length}</b> collaboratori attivi hanno il calendario collegato con l'accesso personale.
+    ${S.accessoVecchio
+      ? 'Periodo di passaggio: chi apre il calendario dal suo telefono si collega da solo. A chi resta “non collegato” o cambia telefono manda il link con <b>Accesso</b>.'
+      : 'Si entra solo con l\'accesso personale: chi cambia telefono deve ricevere il link con <b>Accesso</b>.'}</p>`;
+}
+function linkAccesso(codice){ return new URL('calendario.html#a='+codice, location.href).href; }
+function formAccesso(id, codice){
+  const c=collabById(id); const p=S.accessi[id]||{tel:0};
+  const n=telefonoWa(c.telefono);
+  const url=codice?linkAccesso(codice):'';
+  const testo='Ciao '+c.nome.split(' ')[0]+', questo è il tuo link personale per il calendario dei turni di Frame About You: '+url+'\nAprilo dal tuo telefono. È solo tuo: non girarlo a nessuno.';
+  apriDialog('Accesso di '+c.nome, `
+    <p style="margin:0 0 10px">${p.tel
+      ? `📱 <b>${p.tel===1?'1 telefono collegato':p.tel+' telefoni collegati'}</b>, ultimo accesso il ${new Date(p.visto).toLocaleDateString('it-IT',{day:'numeric',month:'long'})}.`
+      : 'Nessun telefono collegato.'}
+      ${p.link&&!codice?`<br>C'è un link creato il ${new Date(p.link.creato).toLocaleDateString('it-IT',{day:'numeric',month:'long'})}, aperto ${p.link.usi} ${p.link.usi===1?'volta':'volte'} su 3.`:''}</p>
+    ${codice ? `<div class="gruppo-box"><b>Link pronto</b>
+        <p class="note" style="word-break:break-all;margin:4px 0 8px">${esc(url)}</p>
+        <div class="azioni" style="margin:0">
+          ${n?`<a class="btn pic pri" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${n}?text=${encodeURIComponent(testo)}">Manda su WhatsApp</a>`:''}
+          <button type="button" class="btn pic" onclick="copia(${esc(JSON.stringify(url))})">Copia link</button></div>
+        ${n?'':'<p class="note" style="margin:8px 0 0">Nella scheda non c\'è il telefono: copia il link e mandalo tu.</p>'}
+        <p class="note" style="margin:8px 0 0">Vale 14 giorni e si può aprire al massimo 3 volte (per esempio dal browser e dall'icona sulla schermata Home). I telefoni già collegati restano collegati.</p></div>`
+      : `<p class="note" style="margin:0 0 10px">Il link personale serve a chi cambia telefono o non riesce più a entrare. Crearne uno nuovo annulla quello creato prima; i telefoni già collegati restano collegati.</p>
+        <button type="button" class="btn pri" onclick="creaLinkAccesso('${id}')">Crea link personale</button>`}
+    ${p.tel||p.link?`<p class="note" style="margin:16px 0 6px">Telefono perso o link finito a qualcun altro?</p>
+      <button type="button" class="btn pic del" onclick="scollegaTelefoni('${id}')">Scollega tutti i telefoni</button>`:''}`, null, null, 'Chiudi');
+}
+async function creaLinkAccesso(id){
+  const { data, error } = await sb.rpc('tp_org_link_accesso', { p_collab:id });
+  if(errore(error)) return;
+  await caricaAccessi(); vistaCollab(); formAccesso(id, data);
+}
+async function scollegaTelefoni(id){
+  const c=collabById(id);
+  if(!confirm('Scollegare tutti i telefoni di '+c.nome+'? Per rientrare nel calendario gli servirà un link personale nuovo.')) return;
+  const { error } = await sb.rpc('tp_org_scollega', { p_collab:id });
+  if(errore(error)) return;
+  await caricaAccessi(); vistaCollab(); toast('Telefoni scollegati.'); formAccesso(id);
 }
 function formCollab(id){
   const c = id ? collabById(id) : null;

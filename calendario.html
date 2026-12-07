@@ -194,6 +194,45 @@ function fasciaDi(t){ const i=hm(t.ora_inizio), f=hm(t.ora_fine); return i<'13:0
 function toast(m,err){ const t=document.getElementById('toast'); t.textContent=m; t.className=err?'err':''; t.style.display='block'; clearTimeout(toast._t); toast._t=setTimeout(()=>t.style.display='none', err?5000:1800); }
 function leggiIo(){ try{ return localStorage.getItem(CHIAVE_NOME); }catch(e){ return null; } }
 function scriviIo(v){ try{ v ? localStorage.setItem(CHIAVE_NOME,v) : localStorage.removeItem(CHIAVE_NOME); }catch(e){} }
+
+// ---------- ACCESSO PERSONALE (sql-accesso-personale.sql) ----------
+// Ogni telefono ha un codice di sessione segreto (CHIAVE_SESS): il database lo controlla a ogni richiesta (funzioni tp_s_*).
+// Si ottiene: con il link personale (calendario.html#a=…), iscrivendosi, oppure da solo nel periodo di passaggio
+// (chi aveva già il calendario su questo telefono, cioè il vecchio numero in CHIAVE_NOME).
+// Se nel database lo script non c'è ancora (funzione tp_s_* sconosciuta), la pagina lavora come prima, con il numero.
+const CHIAVE_SESS = 'frame_turni_sessione';
+function leggiSess(){ try{ return localStorage.getItem(CHIAVE_SESS); }catch(e){ return null; } }
+function scriviSess(v){ try{ v ? localStorage.setItem(CHIAVE_SESS,v) : localStorage.removeItem(CHIAVE_SESS); }catch(e){} }
+const manca = e => !!e && (e.code==='PGRST202' || /could not find the function/i.test(e.message||''));
+const accessoScaduto = e => !!e && /^Accesso non valido/.test(e.message||'');
+// chiama la funzione "nome" per me: con il codice di sessione se c'è, altrimenti (database vecchio) con il mio numero
+async function rpcIo(nome, args){
+  if(S.sess){
+    const r = await sb.rpc('tp_s_'+nome, { p_sessione:S.sess, ...(args||{}) });
+    if(accessoScaduto(r.error)) accessoPerso();
+    return r;
+  }
+  if(!S.io || !S.io.id) return { data:null, error:{ message:'Accesso non valido: riapri il calendario.' } };
+  const r = await sb.rpc('tp_pub_'+nome, { p_collab:S.io.id, ...(args||{}) });
+  // funzione vecchia chiusa dagli organizzatori (sql-accesso-solo-link.sql): da qui si entra solo con il link
+  if(r.error && (r.error.code==='42501' || /permission denied/i.test(r.error.message||''))) accessoPerso('Per entrare ora serve il tuo link personale: chiedilo agli organizzatori e aprilo da questo telefono.');
+  return r;
+}
+// il codice non vale più (telefono scollegato dagli organizzatori, collaboratore non attivo…)
+function accessoPerso(testo){
+  if(accessoPerso.fatto) return; accessoPerso.fatto=true;
+  scriviSess(null); scriviIo(null); S.sess=null; S.io=null;
+  document.querySelectorAll('.velo').forEach(x=>x.remove());
+  formIscrizione(testo || 'Il tuo accesso a questo calendario non è più valido. Chiedi agli organizzatori il tuo link personale e aprilo da questo telefono.');
+}
+// codice del link personale: dall'indirizzo (#a=…) oppure incollato a mano (serve sull'iPhone, dove l'icona sulla Home non vede ciò che si apre nel browser)
+function codiceDaLink(s){ const m=String(s||'').match(/[#&?]a=([0-9a-f]{40,})/i) || String(s||'').trim().match(/^([0-9a-f]{40,})$/i); return m?m[1].toLowerCase():null; }
+async function entraConCodice(codice){
+  const { data, error } = await sb.rpc('tp_s_entra', { p_codice:codice });
+  if(error) return { errore: manca(error) ? 'Il calendario non è ancora pronto per i link personali: chiedi agli organizzatori.' : (error.message||'Non riesco a entrare, riprova.') };
+  scriviSess(data.sessione); scriviIo(data.id); S.sess=data.sessione; accessoPerso.fatto=false;
+  return { ok:true };
+}
 function messaggio(t){ document.getElementById('app').innerHTML='<header><div class="top"><img class="logo" src="logo-bianco.png" alt="Frame About You"><h1>Calendario</h1></div><div class="corsia"></div></header><main><div class="vuoto">'+t+'</div></main>'; }
 
 async function avvio(){
@@ -201,25 +240,48 @@ async function avvio(){
   if(!/^https:\/\/.+\.supabase\.co/.test(window.SUPABASE_URL||'')) return messaggio('Configurazione mancante.');
   sb = supabase.createClient(window.SUPABASE_URL, window.SUPABASE_KEY, { auth:{ persistSession:false } });
   leggiVista();
+  // 1. arrivo dal link personale: il codice si usa subito e si toglie dall'indirizzo (così non resta nella cronologia)
+  const codice=codiceDaLink(location.hash);
+  if(codice){
+    try{ history.replaceState(null, '', location.pathname+location.search); }catch(e){}
+    const e = await entraConCodice(codice);
+    if(e.errore && !leggiSess()) return formIscrizione(e.errore);
+    if(e.errore) toast(e.errore, true);
+  }
+  S.sess=leggiSess();
   const salvato=leggiIo();
-  if(!salvato) return formIscrizione();
-  const r = await carica(salvato);
+  // 2. periodo di passaggio: avevo già il calendario su questo telefono, ricevo il codice da solo
+  if(!S.sess && salvato){
+    const { data, error } = await sb.rpc('tp_s_passaggio', { p_collab:salvato });
+    if(!error){ scriviSess(data.sessione); S.sess=data.sessione; }
+    // passaggio finito (funzione chiusa o "Accesso non valido"): il vecchio numero non serve più
+    else if(accessoScaduto(error) || error.code==='42501' || /permission denied/i.test(error.message||'')){
+      scriviIo(null); return formIscrizione('Per entrare ora serve il tuo link personale: chiedilo agli organizzatori e aprilo da questo telefono.'); }
+    // altro errore (rete, server lento…): non si cancella niente, si riprova alla prossima apertura
+    else if(!manca(error)) return messaggio('Non riesco a caricare il calendario. Riprova tra poco.');
+    // funzione sconosciuta = database non ancora aggiornato: si continua come prima, con il numero
+  }
+  if(!S.sess && !salvato) return formIscrizione();
+  S.io = S.sess ? null : { id:salvato };
+  const r = await carica();
+  if(!S.io && !S.sess && accessoPerso.fatto) return;   // codice non più valido: il modulo è già a schermo
   if(!r) return messaggio('Non riesco a caricare il calendario. Riprova tra poco.');
   S.io = r.io;
-  if(!S.io){ scriviIo(null); return formIscrizione(); }
+  if(!S.io){ scriviIo(null); scriviSess(null); S.sess=null; return formIscrizione(); }
   disegna();
 }
 // Legge i turni per il collaboratore indicato. Il database risponde solo a chi è iscritto e non manda gli id degli altri:
 // ogni nome arriva con io=true/false. (Finché nel database c'è la funzione vecchia, senza parametro, si usa quella.)
-async function carica(id){
-  let [r, sq] = await Promise.all([sb.rpc('tp_pub_calendario', { p_collab:id }), sb.rpc('tp_pub_squadre', { p_collab:id })]);
+async function carica(){
+  let [r, sq] = await Promise.all([rpcIo('calendario'), rpcIo('squadre')]);
+  if(!S.sess && !S.io) return null;   // accesso perso durante il caricamento
   // squadre degli eventi con "Squadre per tutti" acceso (sql-squadre-visibili.sql); senza lo script resta vuoto
   S.squadre = sq.error ? [] : (sq.data||[]).filter(e=>(e.turni||[]).length);
   // turni di cui posso inviare gli incassi adesso (sql-incassi-calendario.sql); senza lo script resta vuoto
-  const im = await sb.rpc('tp_pub_inc_miei', { p_collab:id });
+  const im = await rpcIo('inc_miei');
   S.incMiei = {}; if(!im.error) (im.data||[]).forEach(x=>S.incMiei[x.turno_id]=x);
-  if(r.error) r = await sb.rpc('tp_pub_calendario');
   if(r.error || !r.data) return null;
+  const id = r.data.io && r.data.io.id;
   S.tutti = raggruppa((r.data.turni||[]).map(t=>normalizza(t,id)));
   applicaAmbito();
   segnaVisti(id);
@@ -230,7 +292,7 @@ async function carica(id){
 function segnaVisti(id){
   S.tutti.filter(t=>t.mia_risposta==='attesa' && t.pubblicato && !t.annullato && (t.squadra||[]).some(x=>x.io===true||x.id===id) && oreAlTurno(t)>0)
     .forEach(t=>{ t.mia_risposta='si';
-      t.ids.forEach(tid=>sb.rpc('tp_pub_risposta', { p_collab:id, p_turno:tid, p_si:true }).then(r=>{ if(r.error) console.warn(r.error); })); });
+      t.ids.forEach(tid=>rpcIo('risposta', { p_turno:tid, p_si:true }).then(r=>{ if(r.error) console.warn(r.error); })); });
 }
 const sonoIo = x => x.io===true || (x.id!=null && x.id===S.io.id);
 
@@ -275,9 +337,15 @@ function raggruppa(lista){
   return out.sort((a,b)=>a.data.localeCompare(b.data)||hm(a.ora_inizio).localeCompare(hm(b.ora_inizio)));
 }
 
-function formIscrizione(){
+function formIscrizione(avviso){
   document.getElementById('app').innerHTML = `<header><div class="top"><img class="logo" src="logo-bianco.png" alt="Frame About You"><h1>Chi sei?</h1></div><div class="corsia"></div></header>
-  <main><p class="intro">Scrivi i tuoi dati per vedere il calendario. Se ti sei già iscritto, rimetti gli stessi dati di allora: ti riconosciamo e ritrovi i tuoi turni.</p>
+  <main>${avviso?`<p class="intro" style="border:2px solid #e0a100;border-radius:10px;padding:10px 12px;background:#fff8e1;color:#5a4300">${esc(avviso)}</p>`:''}
+  <form class="iscr" id="fLink" onsubmit="incollaLink(event)" style="margin-bottom:22px">
+    <label class="campo"><span>Hai ricevuto un link personale?</span><input name="link" autocomplete="off" placeholder="Incolla qui il link" required></label>
+    <small class="note48" style="margin:0 0 8px;display:block">Di solito basta aprirlo da WhatsApp. Se usi l'icona sulla schermata Home e il calendario ti chiede chi sei, copia il link e incollalo qui.</small>
+    <button class="btnsec" type="submit">Entra con il link</button>
+  </form>
+  <p class="intro"><b>Prima volta?</b> Scrivi i tuoi dati per iscriverti e vedere il calendario.</p>
   <form class="iscr" id="fIscr" onsubmit="inviaIscrizione(event)">
     <label class="campo"><span>Nome e cognome</span><input name="nome" autocomplete="name" required maxlength="80"></label>
     <label class="campo"><span>Telefono</span><input name="telefono" type="tel" autocomplete="tel" required></label>
@@ -296,19 +364,37 @@ function formIscrizione(){
 async function inviaIscrizione(ev){
   ev.preventDefault(); const f=ev.target, b=f.querySelector('button[type=submit]');
   b.disabled=true; b.textContent='Invio…';
-  const { data, error } = await sb.rpc('tp_pub_iscrivi', { p_nome:f.nome.value, p_telefono:f.telefono.value, p_email:f.email.value,
-    p_ruolo:f.ruolo.value, p_auto:f.auto.value==='1' });
+  const dati = { p_nome:f.nome.value, p_telefono:f.telefono.value, p_email:f.email.value, p_ruolo:f.ruolo.value, p_auto:f.auto.value==='1' };
+  let { data, error } = await sb.rpc('tp_s_iscrivi', dati);
+  let sess = data && data.sessione;
+  if(manca(error)) ({ data, error } = await sb.rpc('tp_pub_iscrivi', dati));   // database non ancora aggiornato
   if(error){ b.disabled=false; b.textContent='Entra'; toast(error.message||'Non riesco a iscriverti, riprova.',true); return; }
-  S.io={ id:data.id, nome:data.nome };
-  if(!await carica(data.id)){ S.io=null; b.disabled=false; b.textContent='Entra'; toast('Non riesco a caricare il calendario, riprova.',true); return; }
-  scriviIo(data.id);
+  S.sess=sess||null; S.io={ id:data.id, nome:data.nome }; accessoPerso.fatto=false;
+  if(!await carica()){ S.io=null; S.sess=null; b.disabled=false; b.textContent='Entra'; toast('Non riesco a caricare il calendario, riprova.',true); return; }
+  scriviIo(data.id); scriviSess(S.sess);
   toast(data.esistente ? 'Bentornato, '+data.nome+'.' : 'Iscrizione fatta!');
   disegna();
 }
+async function incollaLink(ev){
+  ev.preventDefault(); const f=ev.target, b=f.querySelector('button[type=submit]');
+  const codice=codiceDaLink(f.link.value);
+  if(!codice){ toast('Questo non sembra il link personale: copialo tutto dal messaggio WhatsApp.',true); return; }
+  b.disabled=true; b.textContent='Entro…';
+  const e = await entraConCodice(codice);
+  if(e.errore){ b.disabled=false; b.textContent='Entra con il link'; toast(e.errore,true); return; }
+  S.io=null;
+  const r = await carica();
+  if(!r || !r.io){ b.disabled=false; b.textContent='Entra con il link'; toast('Non riesco a caricare il calendario, riprova.',true); return; }
+  S.io=r.io; toast('Ciao '+r.io.nome+'!'); disegna();
+}
 const WA_ORG = '393351755398';   // WhatsApp di Betty per gli avvisi di ritiro
-function cambiaNome(){ if(!confirm('Vuoi uscire? Per rientrare dovrai riscrivere i tuoi dati.')) return; scriviIo(null); S.io=null; formIscrizione(); }
+function cambiaNome(){
+  if(!confirm(S.sess ? 'Vuoi uscire? Per rientrare su questo telefono ti servirà il tuo link personale (chiedilo agli organizzatori).' : 'Vuoi uscire? Per rientrare dovrai riscrivere i tuoi dati.')) return;
+  if(S.sess) sb.rpc('tp_s_esci', { p_sessione:S.sess }).then(()=>{}, ()=>{});
+  scriviIo(null); scriviSess(null); S.io=null; S.sess=null; formIscrizione();
+}
 async function ricarica(){
-  if(!await carica(S.io.id)) toast('Non riesco ad aggiornare, riprova.',true);
+  if(!await carica() && (S.sess || S.io)) toast('Non riesco ad aggiornare, riprova.',true);
 }
 
 function disegna(){
@@ -323,7 +409,7 @@ function disegna(){
 async function vistaProfilo(){
   const m=document.getElementById('main');
   m.innerHTML='<div class="vuoto">Carico i tuoi dati…</div>';
-  const { data:p, error } = await sb.rpc('tp_pub_profilo', { p_collab:S.io.id });
+  const { data:p, error } = await rpcIo('profilo');
   if(S.vista!=='profilo') return;
   if(error || !p){ m.innerHTML='<div class="vuoto">'+(error && /tp_pub_profilo/.test(error.message||'') ? 'Il profilo non è ancora attivo: chiedi a Betty.' : 'Non riesco a caricare i tuoi dati. Riprova tra poco.')+'</div>'; return; }
   const r=(v,l)=>`<label><input type="radio" name="ruolo" value="${v}" ${p.ruolo===v?'checked':''} required>${l}</label>`;
@@ -341,7 +427,7 @@ async function vistaProfilo(){
 async function salvaProfilo(ev){
   ev.preventDefault(); const f=ev.target, b=f.querySelector('button[type=submit]');
   b.disabled=true; b.textContent='Salvo…';
-  const { error } = await sb.rpc('tp_pub_salva_profilo', { p_collab:S.io.id, p_telefono:f.telefono.value, p_email:f.email.value, p_ruolo:f.ruolo.value, p_auto:f.auto.value==='1' });
+  const { error } = await rpcIo('salva_profilo', { p_telefono:f.telefono.value, p_email:f.email.value, p_ruolo:f.ruolo.value, p_auto:f.auto.value==='1' });
   b.disabled=false; b.textContent='Salva';
   if(error){ toast(error.message||'Non salvato, riprova.',true); return; }
   toast('Dati salvati.');
@@ -432,7 +518,7 @@ async function vistaIncassi(){
   const m=document.getElementById('main'); if(!m) return;
   if(!S.incDati){
     m.innerHTML='<div class="vuoto">Carico gli incassi del turno…</div>';
-    const { data, error } = await sb.rpc('tp_pub_inc_leggi', { p_collab:S.io.id, p_turno:S.incTurno });
+    const { data, error } = await rpcIo('inc_leggi', { p_turno:S.incTurno });
     if(S.vista!=='incassi') return;
     if(error || !data){ m.innerHTML='<div class="vuoto">'+esc(error && /modificabili/.test(error.message||'') ? error.message : 'Non riesco a caricare gli incassi. Riprova tra poco.')+'</div><button class="btnsec" onclick="chiudiIncassi()">‹ Torna ai miei turni</button>'; return; }
     S.incDati=data;
@@ -550,7 +636,7 @@ async function inviaIncassi(){
   chiudiPopMetodo();
   const b=document.getElementById('salvaInc'); b.disabled=true; b.textContent='Invio…';
   // con sql-incassi-contanti-banca.sql il database salva anche contanti/banca (p_perc_metodo + "metodo" di spese e compensi)
-  const { error } = await sb.rpc('tp_pub_inc_salva', { p_collab:S.io.id, p_turno:S.incTurno, p_cash:cash, p_pos:pos, p_perc:perc,
+  const { error } = await rpcIo('inc_salva', { p_turno:S.incTurno, p_cash:cash, p_pos:pos, p_perc:perc,
     p_perc_metodo:metodoDi(document.getElementById('perc')), p_spese:spese, p_compensi:compensi });
   if(error){ b.disabled=false; b.textContent='Invia report'; return toast(error.message||'Non inviato, riprova.',true); }
   toast('Report inviato agli organizzatori ✓');
@@ -674,7 +760,7 @@ async function inviaBlocco(ev){
   if(!scelti.length){ toast('Nessun turno nuovo con queste scelte.',true); return; }
   const descr={tutti:'tutti i giorni',we:'sabati e domeniche',fer:'dal lunedì al venerdì'}[giorni]+', '+{MPG:'tutti i turni',M:'solo mattina',P:'solo pomeriggio',G:'solo tutto il giorno'}[fasce];
   if(!confirm('Ti candidi a '+scelti.length+' turni di '+f.sede.value+' ('+descr+'). Confermi?')) return;
-  const { error } = await sb.rpc('tp_pub_candida_molti', { p_collab:S.io.id, p_turni:scelti.flatMap(t=>t.ids) });
+  const { error } = await rpcIo('candida_molti', { p_turni:scelti.flatMap(t=>t.ids) });
   if(error){ toast(error.message||'Non salvato, riprova.',true); return; }
   f.closest('.velo').remove(); await ricarica(); aggiorna();
   toast('Candidature inviate: '+scelti.length+'.');
@@ -685,9 +771,9 @@ async function candida(id,si,veloce){
   if(!si && !veloce && !confirm('Vuoi ritirarti dal turno '+descrTurno(t)+'?')) return;
   // una "disponibilità" raggruppata vale per tutti i turni nascosti di quella giornata e fascia
   let data=null, error=null;
-  if(si && t.ids.length>1) ({ error } = await sb.rpc('tp_pub_candida_molti', { p_collab:S.io.id, p_turni:t.ids }));
+  if(si && t.ids.length>1) ({ error } = await rpcIo('candida_molti', { p_turni:t.ids }));
   else for(const tid of (si ? t.ids : t.mieiIds)){
-    const r = await sb.rpc('tp_pub_candidatura', { p_collab:S.io.id, p_turno:tid, p_si:si });
+    const r = await rpcIo('candidatura', { p_turno:tid, p_si:si });
     if(r.error){ error=r.error; break; }
     if(r.data && r.data.era_in_squadra) data={ era_in_squadra:true };
   }
