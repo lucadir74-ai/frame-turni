@@ -819,7 +819,7 @@ function cardEvento(e, turni, solo){
     <div class="ev-stat"><span>${turni.length} turni questo mese</span>${validi.length?`${statCand}<span>squadre pubblicate ${pubb}/${validi.length}</span>`:''}${ann?`<span class="ko">annullati ${ann}</span>`:''}</div>
     <div class="azioni"><button class="btn pic ${aperto?'':'pri'}" onclick="apriEvento('${key}',${!aperto})">${aperto?'Nascondi turni':'Mostra turni'}</button>
       ${e && validi.length>pubb?`<button class="btn pic pri" onclick="pubblicaEvento('${e.id}')">Pubblica squadre (${validi.length-pubb})</button>`:''}
-      ${e && validi.length?`<button class="btn pic" onclick="avvisaEvento('${e.id}')">Avvisa su WhatsApp</button>`:''}${e && pubb?`<button class="btn pic" onclick="ritiraEvento('${e.id}')">Ritira squadre (${pubb})</button>`:''}
+      ${e && validi.length?`<button class="btn pic" onclick="avvisaEvento('${e.id}')">Avvisa su WhatsApp</button><button class="btn pic" onclick="gruppoEvento('${e.id}')" title="Crea o aggiorna nella scheda Messaggi il gruppo con chi è in squadra, con indirizzo, orari e postazioni">Gruppo chat</button>`:''}${e && pubb?`<button class="btn pic" onclick="ritiraEvento('${e.id}')">Ritira squadre (${pubb})</button>`:''}
       ${e?`<button class="btn pic ${e.mostra_colleghi?'pri':''}" aria-pressed="${!!e.mostra_colleghi}" title="Se acceso, chi è in squadra vede chi lavora con lui quel giorno" onclick="colleghiEvento('${e.id}')">Colleghi visibili: ${e.mostra_colleghi?'sì':'no'}</button><button class="btn pic ${e.squadre_pubbliche?'pri':''}" aria-pressed="${!!e.squadre_pubbliche}" title="Se acceso, nel calendario tutti i collaboratori vedono la scheda Squadre con tutti i turni dell'evento e chi c'è" onclick="squadrePerTutti('${e.id}')">Squadre per tutti: ${e.squadre_pubbliche?'sì':'no'}</button>`:''}
       ${e && !S.postMancanti?`<button class="btn pic" onclick="formPostEvento('${e.id}')">Postazioni (${postDiEvento(e).length})</button>`:''}
       ${e?`<button class="btn pic" onclick="apriCalEvento('${e.id}')">Calendario posti</button><button class="btn pic" onclick="formEvento('${e.id}')">Modifica evento</button><details class="menu"><summary class="btn pic" aria-label="Altre azioni">⋯</summary><div class="menu-b"><button class="btn pic del" onclick="eliminaEvento('${e.id}')">Elimina evento</button></div></details>`:''}</div>`;
@@ -3425,7 +3425,7 @@ function avviaGiroChatOrg(){
     if(await caricaMessaggiGruppo()) ridisegnaChat();
   }, 5000);
 }
-// per ora le notifiche sul telefono non ci sono: questo manda nel WhatsApp un avviso con il link alla scheda Messaggi
+// per chi non ha attivato le notifiche sul telefono: manda nel WhatsApp un avviso con il link alla scheda Messaggi
 function avvisaGruppoWa(id){
   const g=S.chat.gruppi.find(x=>x.id===id);
   const link=new URL('calendario.html?vista=messaggi', location.href).href;
@@ -3456,6 +3456,96 @@ async function eliminaChatGruppo(id){
   if(!confirm('Eliminare il gruppo «'+g.nome+'» e TUTTI i suoi messaggi? Non si può annullare. (Per nasconderlo soltanto, usa "Archiviato".)')) return;
   if(errore((await sb.from('tp_chat_gruppi').delete().eq('id',id)).error)) return;
   chiudiDialog(); S.chat.aperto=null; await caricaChat(); toast('Gruppo eliminato.'); vistaMessaggi();
+}
+// ---------- GRUPPO CHAT DELL'EVENTO (tasto «Gruppo chat» nella scheda Eventi) ----------
+// Crea nella scheda Messaggi il gruppo dell'evento con dentro tutti quelli in squadra (turni da oggi in poi, non annullati)
+// e un primo messaggio con date, orari, indirizzo con il link di Google Maps e postazioni (il testo si può ritoccare prima).
+// Il gruppo resta collegato all'evento (colonna evento_id, sql-chat-eventi.sql): ripremendo il tasto si aggiungono
+// i nuovi in squadra e, se si vuole, si mandano di nuovo le informazioni aggiornate.
+// link corto e leggibile: https://maps.google.com/?q=Via+Tiburtina+1361,+Roma
+const linkMaps = ind => 'https://maps.google.com/?q='+encodeURIComponent(ind.trim()).replace(/[()'!*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase()).replace(/%20/g,'+').replace(/%2C/gi,',');
+function testoInfoEvento(e, turni){
+  const p=piscinaById(e.piscina_id)||{nome:'?'};
+  const breve=d=>{ const [y,m,g]=d.split('-').map(Number); return new Date(y,m-1,g).toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short'}); };
+  // giorni con gli stessi orari messi insieme: "• sab 12 dic, dom 13 dic: 08:30–13:00 e 14:00–18:00"
+  const perGiorno={}; for(const t of turni) (perGiorno[t.data]=perGiorno[t.data]||new Set()).add(hm(t.ora_inizio)+'–'+hm(t.ora_fine));
+  const perOrario={}; Object.keys(perGiorno).sort().forEach(d=>{ const k=[...perGiorno[d]].sort().join(' e '); (perOrario[k]=perOrario[k]||[]).push(d); });
+  const orari=Object.entries(perOrario).map(([k,ds])=>'• '+(ds.length>6 ? ds.length+' giorni dal '+breve(ds[0])+' al '+breve(ds[ds.length-1]) : ds.map(breve).join(', '))+': '+k);
+  const c=id=>postazioneById(id).centrale?1:0;
+  const post=S.postMancanti?[]:postDiEvento(e).sort((a,b)=>c(b)-c(a)).map(id=>postazioneById(id).nome+(c(id)?' (centrale)':''));
+  const t='📌 '+(e.nome||p.nome)+'\n'
+    +'📅 '+periodoEvento(e)+'\n'
+    +(orari.length?'\n🕗 Orari\n'+orari.join('\n')+'\n':'')
+    +'\n📍 '+p.nome+(p.indirizzo?' – '+p.indirizzo:'')+'\n'
+    +(p.indirizzo?'🗺 '+linkMaps(p.indirizzo)+'\n':'')
+    +(post.length?'\n🖨 Postazioni: '+post.join(', ')+'\n':'')
+    +'\nPer qualsiasi cosa scrivete qui.';
+  return t.length>2000 ? t.slice(0,1995)+'…' : t;
+}
+// turni dell'evento da oggi in poi (anche dei mesi non visualizzati) e chi c'è in squadra
+async function datiGruppoEvento(id){
+  const e=(S.eventi||[]).find(x=>x.id===id); if(!e) return null;
+  const t=await sb.from('tp_turni').select('*').eq('evento_id',id).eq('annullato',false).gte('data',oggi()).order('data').order('ora_inizio');
+  if(errore(t.error)) return null;
+  const ass=[];
+  for(let i=0;i<t.data.length;i+=100){
+    const a=await sb.from('tp_assegnazioni').select('collaboratore_id,turno_id').in('turno_id', t.data.slice(i,i+100).map(x=>x.id));
+    if(errore(a.error)) return null; ass.push(...a.data);
+  }
+  const persone=[...new Set(ass.map(a=>a.collaboratore_id))].map(collabById).filter(c=>c && c.attivo).sort((a,b)=>a.nome.localeCompare(b.nome));
+  return { e, turni:t.data, persone };
+}
+const nomiChat = l => l.map(c=>esc(c.nome)).join(', ');
+async function gruppoEvento(id){
+  await caricaChat();
+  if(S.chat.manca){ toast('La chat non è ancora attiva: va incollato sql-chat.sql nel SQL editor di Supabase.',true); return; }
+  const d=await datiGruppoEvento(id); if(!d) return;
+  const p=piscinaById(d.e.piscina_id)||{nome:'?'}, nome=(d.e.nome||p.nome).slice(0,60);
+  // il gruppo già creato per questo evento (senza sql-chat-eventi.sql: quello con lo stesso nome)
+  const g=S.chat.gruppi.find(x=>x.evento_id===id) || S.chat.gruppi.find(x=>!('evento_id' in x) && x.nome===nome);
+  const info=testoInfoEvento(d.e, d.turni);
+  const campoInfo=`<textarea name="info" rows="12" maxlength="2000" style="width:100%;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;font-size:.9rem">${esc(info)}</textarea>`;
+  if(!g){
+    apriDialog('Gruppo chat · '+nome, `
+      <p class="note" style="margin:0 0 8px">Nella scheda <b>Messaggi</b> si crea il gruppo «${esc(nome)}» con chi è in squadra nei turni da oggi in poi, e questo primo messaggio. Chi ha le notifiche attive riceve l'avviso.</p>
+      <p style="margin:0 0 10px"><b>${d.persone.length} ${d.persone.length===1?'persona':'persone'}</b>${d.persone.length?': '+nomiChat(d.persone):' — nessuno in squadra per ora: potrai aggiungerli dopo ripremendo «Gruppo chat».'}</p>
+      <p class="note" style="margin:0 0 4px">Primo messaggio (puoi correggerlo):</p>${campoInfo}
+      <label class="spunta"><input type="checkbox" name="solo_org"> Solo avvisi: scrivono solo gli organizzatori, i ragazzi leggono</label>`,
+    async f=>{
+      const rec={ nome, descrizione:'📍 '+p.nome+(p.indirizzo?' – '+p.indirizzo+'\n'+linkMaps(p.indirizzo):''), solo_org:f.solo_org.checked, creato_da:S.me.id };
+      let r=await sb.from('tp_chat_gruppi').insert({ ...rec, evento_id:id }).select().single(), scollegato=false;
+      // database senza sql-chat-eventi.sql: il gruppo si crea lo stesso, solo non resta collegato all'evento
+      if(r.error && /evento_id/.test(r.error.message||'')){ scollegato=true; r=await sb.from('tp_chat_gruppi').insert(rec).select().single(); }
+      if(errore(r.error)) return false;
+      const gid=r.data.id;
+      if(d.persone.length){ const m=await sb.from('tp_chat_membri').insert(d.persone.map(c=>({ gruppo_id:gid, collaboratore_id:c.id }))); if(errore(m.error)) return false; }
+      const testo=f.info.value.trim();
+      if(testo){ const k=await sb.from('tp_chat_messaggi').insert({ gruppo_id:gid, testo }); if(errore(k.error)) return false; }
+      toast(scollegato ? 'Gruppo creato. Per ritrovarlo dall\'evento va incollato sql-chat-eventi.sql su Supabase.' : 'Gruppo creato con '+d.persone.length+' '+(d.persone.length===1?'persona':'persone')+'.', scollegato);
+      setTimeout(()=>apriChatDaAvviso(gid), 0);
+    }, 'Crea gruppo');
+    return;
+  }
+  // il gruppo c'è già: si aggiornano le persone e, se si vuole, si rimandano le informazioni
+  const dentro=new Set(S.chat.membri.filter(m=>m.gruppo_id===g.id).map(m=>m.collaboratore_id));
+  const nuovi=d.persone.filter(c=>!dentro.has(c.id));
+  const nonPiu=[...dentro].map(collabById).filter(c=>c && !c.organizzatore && !d.persone.some(x=>x.id===c.id)).sort((a,b)=>a.nome.localeCompare(b.nome));
+  apriDialog('Gruppo chat · '+g.nome, `
+    <p style="margin:0 0 10px">Il gruppo c'è già: <b>${dentro.size} ${dentro.size===1?'persona':'persone'}</b>.${g.archiviato?' <b>È archiviato</b>: aggiornandolo torna visibile ai ragazzi.':''}
+      <button type="button" class="btn pic" style="margin-left:6px" onclick="chiudiDialog();apriChatDaAvviso('${g.id}')">Apri la chat</button></p>
+    ${nuovi.length?`<label class="spunta"><input type="checkbox" name="aggiungi" checked> Aggiungi chi è in squadra ma non è nel gruppo (${nuovi.length}): ${nomiChat(nuovi)}</label>`
+      :'<p class="note" style="margin:0 0 8px">Tutti quelli in squadra sono già nel gruppo.</p>'}
+    ${nonPiu.length?`<label class="spunta"><input type="checkbox" name="togli"> Togli chi è nel gruppo ma non è più in squadra (${nonPiu.length}): ${nomiChat(nonPiu)}</label>`:''}
+    <label class="spunta"><input type="checkbox" name="rimanda"> Manda di nuovo le informazioni (aggiornate):</label>${campoInfo}`,
+  async f=>{
+    const fatto=[];
+    if(g.archiviato){ const r=await sb.from('tp_chat_gruppi').update({ archiviato:false }).eq('id',g.id); if(errore(r.error)) return false; fatto.push('riattivato'); }
+    if(f.aggiungi?.checked && nuovi.length){ const r=await sb.from('tp_chat_membri').insert(nuovi.map(c=>({ gruppo_id:g.id, collaboratore_id:c.id }))); if(errore(r.error)) return false; fatto.push(nuovi.length+' aggiunti'); }
+    if(f.togli?.checked && nonPiu.length){ const r=await sb.from('tp_chat_membri').delete().eq('gruppo_id',g.id).in('collaboratore_id',nonPiu.map(c=>c.id)); if(errore(r.error)) return false; fatto.push(nonPiu.length+' tolti'); }
+    if(f.rimanda.checked && f.info.value.trim()){ const r=await sb.from('tp_chat_messaggi').insert({ gruppo_id:g.id, testo:f.info.value.trim() }); if(errore(r.error)) return false; fatto.push('informazioni mandate'); }
+    toast(fatto.length?'Gruppo aggiornato: '+fatto.join(', ')+'.':'Nessuna modifica.');
+    if(fatto.length) setTimeout(()=>apriChatDaAvviso(g.id), 0);
+  }, 'Aggiorna');
 }
 function formChatMembri(gid, nuovo){
   const g=S.chat.gruppi.find(x=>x.id===gid); const dentro=new Set(S.chat.membri.filter(m=>m.gruppo_id===gid).map(m=>m.collaboratore_id));
