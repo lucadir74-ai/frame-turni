@@ -13,17 +13,20 @@ const Notifiche = (() => {
     if (reg) return reg;
     try { reg = await navigator.serviceWorker.register('sw.js'); return reg; } catch (e) { console.warn('sw', e); return null; }
   }
+  // Calendario e pannello aperti nello stesso browser condividono UNA iscrizione (stesso sito): per questo ogni pagina
+  // ricorda per conto suo se le notifiche le ha attivate lei (ruolo 'cal' o 'org'), e nel database ha la sua riga.
+  const segno = (ruolo, v) => { const k = 'ft_notifiche_' + ruolo; try { if (v === true) localStorage.setItem(k, '1'); else if (v === false) localStorage.removeItem(k); return localStorage.getItem(k) === '1'; } catch (_) { return false; } };
   // 'attive' | 'spente' | 'bloccate' | 'iphone' (serve l'icona sulla Home) | 'no' (browser senza notifiche)
-  async function stato() {
+  async function stato(ruolo) {
     if (!supportate()) return ios() ? 'iphone' : 'no';
     if (Notification.permission === 'denied') return 'bloccate';
     const r = await registra(); if (!r) return 'no';
     const sub = await r.pushManager.getSubscription();
-    return sub && Notification.permission === 'granted' ? 'attive' : 'spente';
+    return sub && Notification.permission === 'granted' && segno(ruolo) ? 'attive' : 'spente';
   }
   const dati = sub => { const j = sub.toJSON(); return [j.endpoint, j.keys.p256dh, j.keys.auth]; };
   // salva(endpoint, p256dh, auth) → risposta di supabase ({ error })
-  async function attiva(salva) {
+  async function attiva(ruolo, salva) {
     // il permesso va chiesto subito, dentro il tocco (iPhone lo pretende)
     const p = await Notification.requestPermission();
     if (p !== 'granted') return p === 'denied' ? 'bloccate' : 'spente';
@@ -33,22 +36,26 @@ const Notifiche = (() => {
     if (!sub) sub = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: byte(CHIAVE) });
     const x = await salva(...dati(sub));
     // il database non l'ha salvata: si toglie anche dal browser, così il riquadro non dice "attive" per finta
-    if (x && x.error) { await sub.unsubscribe().catch(() => {}); throw x.error; }
+    // (se l'iscrizione serve anche all'altra pagina, dal browser non si toglie)
+    if (x && x.error) { if (!segno(ruolo === 'cal' ? 'org' : 'cal')) await sub.unsubscribe().catch(() => {}); throw x.error; }
+    segno(ruolo, true);
     return 'attive';
   }
-  async function disattiva(togli) {
+  async function disattiva(ruolo, togli) {
+    segno(ruolo, false);
     const r = await registra(); const sub = r && await r.pushManager.getSubscription();
     if (!sub) return 'spente';
     const [endpoint] = dati(sub);
-    await sub.unsubscribe().catch(() => {});
     await togli(endpoint);
+    // l'altra pagina (pannello o calendario) le usa ancora su questo browser: l'iscrizione resta
+    if (!segno(ruolo === 'cal' ? 'org' : 'cal')) await sub.unsubscribe().catch(() => {});
     return 'spente';
   }
-  // a ogni apertura: se le notifiche sono attive, ricorda al database che questo telefono c'è ancora
+  // a ogni apertura: se questa pagina ha le notifiche attive, ricorda al database che questo telefono c'è ancora
   // (serve se l'iscrizione era stata tolta, o se il browser l'ha cambiata da solo)
-  async function riallinea(salva) {
+  async function riallinea(ruolo, salva) {
     try {
-      if (!supportate() || Notification.permission !== 'granted') return;
+      if (!supportate() || Notification.permission !== 'granted' || !segno(ruolo)) return;
       const r = await registra(); const sub = r && await r.pushManager.getSubscription();
       if (sub) await salva(...dati(sub));
     } catch (e) { console.warn('notifiche', e); }
@@ -62,10 +69,10 @@ const Notifiche = (() => {
     try { const r = await registra(); if (!r || !r.getNotifications) return; (await r.getNotifications({ tag: 'chat-' + gruppo })).forEach(n => n.close()); } catch (_) {}
   }
 
-  // riquadro «Attiva le notifiche» dentro l'elemento el. op = { salva, togli, dove: 'telefono' | 'dispositivo', app: 'il calendario' | 'il pannello' }
+  // riquadro «Attiva le notifiche» dentro l'elemento el. op = { ruolo: 'cal' | 'org', salva, togli, dove: 'telefono' | 'dispositivo', app: 'il calendario' | 'il pannello' }
   async function riquadro(el, op) {
     if (!el) return;
-    const s = await stato();
+    const s = await stato(op.ruolo);
     const stile = 'border-radius:10px;padding:10px 12px;margin:0 0 12px;font-size:.9rem;line-height:1.4;';
     const giallo = stile + 'border:1px solid #e6cf7a;background:#fff8dc;color:#5c4a00';
     const verde = stile + 'border:1px solid #9bd3a8;background:#eefaf1;color:#1d5e2c';
@@ -79,7 +86,7 @@ const Notifiche = (() => {
     b.onclick = async () => {
       b.disabled = true;
       try {
-        const nuovo = s === 'attive' ? await disattiva(op.togli) : await attiva(op.salva);
+        const nuovo = s === 'attive' ? await disattiva(op.ruolo, op.togli) : await attiva(op.ruolo, op.salva);
         if (nuovo === 'spente' && s !== 'attive') op.avviso && op.avviso('Notifiche non attivate.');
       } catch (e) { op.avviso && op.avviso((e && e.message) || 'Non riesco ad attivare le notifiche, riprova.', true); }
       riquadro(el, op);

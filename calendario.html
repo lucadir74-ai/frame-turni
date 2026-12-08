@@ -298,7 +298,7 @@ async function avvio(){
   if(!S.io){ scriviIo(null); scriviSess(null); S.sess=null; return formIscrizione(); }
   disegna();
   if(S.sess){
-    Notifiche.riallinea(salvaPush);
+    Notifiche.riallinea('cal', salvaPush);
     Notifiche.ascolta(apriDaAvviso);
     if(S.chatApri && S.chatOk) apriChat(S.chatApri);
     S.chatApri=null;
@@ -315,7 +315,7 @@ const togliPush = endpoint => sb.rpc('tp_s_push_togli', { p_sessione:S.sess, p_e
 async function riquadroNotifiche(id){
   if(!S.sess) return;
   if(S.pushOk===undefined){ const r=await sb.rpc('tp_s_push_togli', { p_sessione:S.sess, p_endpoint:'-' }); S.pushOk=!manca(r.error); }
-  if(S.pushOk) Notifiche.riquadro(document.getElementById(id), { salva:salvaPush, togli:togliPush, dove:'telefono', app:'il calendario', avviso:toast });
+  if(S.pushOk) Notifiche.riquadro(document.getElementById(id), { ruolo:'cal', salva:salvaPush, togli:togliPush, dove:'telefono', app:'il calendario', avviso:toast });
 }
 // avviso toccato con il calendario già aperto
 function apriDaAvviso(id){

@@ -642,7 +642,7 @@ async function dopoLogin(user){
   await caricaTutto();
   if(conAvviso) apriChatDaAvviso(daAvviso);
   else if(v) requestAnimationFrame(()=>{ const g=document.querySelector('.griglia'); if(g) g.scrollLeft=v.sx||0; window.scrollTo(0,v.y||0); });
-  Notifiche.riallinea(salvaPushOrg);
+  Notifiche.riallinea('org', salvaPushOrg);
   Notifiche.ascolta(apriChatDaAvviso);
 }
 // ricaricando la pagina si resta dove si era: scheda, mese, sedi, vista e filtri della tabella, scorrimento
@@ -3350,7 +3350,7 @@ async function vistaMessaggi(){
       <span class="info">${n} ${n===1?'persona':'persone'}${u?' · ultimo messaggio '+oraChatOrg(u.ultimo):' · nessun messaggio'}</span>
       <button class="btn pic">Apri</button></div>`; }).join('')+'</div>';
   m.innerHTML=h;
-  if(S.chat.push) Notifiche.riquadro(document.getElementById('notifOrg'), { salva:salvaPushOrg, togli:togliPushOrg, dove:'dispositivo', app:'il pannello', avviso:toast });
+  if(S.chat.push) Notifiche.riquadro(document.getElementById('notifOrg'), { ruolo:'org', salva:salvaPushOrg, togli:togliPushOrg, dove:'dispositivo', app:'il pannello', avviso:toast });
 }
 // ---------- NOTIFICHE (sql-notifiche.sql + notifiche.js): gli organizzatori ricevono gli avvisi di TUTTI i gruppi ----------
 const salvaPushOrg = (endpoint, p256dh, auth) => sb.rpc('tp_org_push_salva', { p_endpoint:endpoint, p_p256dh:p256dh, p_auth:auth });
