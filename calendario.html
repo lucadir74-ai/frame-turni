@@ -622,7 +622,7 @@ async function fineVocale(manda){
   window.scrollTo(0, document.body.scrollHeight);
 }
 function formScrivi(){
-  return `<textarea id="chatTesto" rows="1" maxlength="2000" placeholder="Scrivi un messaggio"></textarea>${S.chatExtra&&Vocali.supportato()?'<button type="button" class="mic" onclick="iniziaVocale()" aria-label="Messaggio vocale">${Vocali.icona(22)}</button>':''}<button>Invia</button>`;
+  return `<textarea id="chatTesto" rows="1" maxlength="2000" placeholder="Scrivi un messaggio"></textarea>${S.chatExtra&&Vocali.supportato()?'<button type="button" class="mic" onclick="iniziaVocale()" aria-label="Messaggio vocale">'+Vocali.icona(22)+'</button>':''}<button>Invia</button>`;
 }
 function preparaTesto(bozza){
   const t=document.getElementById('chatTesto'); if(!t) return;
