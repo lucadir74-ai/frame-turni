@@ -3448,7 +3448,7 @@ function barraRispostaOrg(){
   f.insertAdjacentHTML('beforebegin', `<div class="chat-risp" id="chatRisp"><div>↩ <b>${esc(nomeAutoreOrg(x))}</b>: ${x.audio_sec?'<span class="mic-mini">'+Vocali.icona(14)+' Messaggio vocale</span>':esc(x.testo)}</div><button type="button" onclick="S.chat.risp=null;barraRispostaOrg()" title="Non rispondere">✕</button></div>`);
 }
 function formScriviOrg(){
-  return `<textarea id="chatTesto" rows="2" maxlength="2000" placeholder="Scrivi un messaggio… (i link diventano cliccabili)"></textarea>${S.chat.extra&&Vocali.supportato()?'<button type="button" class="mic" onclick="iniziaVocaleOrg()" title="Messaggio vocale (massimo 2 minuti)" aria-label="Messaggio vocale">'+Vocali.icona(22)+'</button>':''}<button class="btn pri">Invia</button>`;
+  return `<textarea id="chatTesto" rows="2" maxlength="2000" placeholder="Scrivi un messaggio"></textarea>${S.chat.extra&&Vocali.supportato()?'<button type="button" class="mic" onclick="iniziaVocaleOrg()" title="Messaggio vocale (massimo 2 minuti)" aria-label="Messaggio vocale">'+Vocali.icona(22)+'</button>':''}<button class="btn pri">Invia</button>`;
 }
 function preparaTestoOrg(bozza){ const t=document.getElementById('chatTesto'); if(t){ t.value=bozza||''; t.onkeydown=e=>{ if(e.key==='Enter' && (e.ctrlKey||e.metaKey)) mandaChatOrg(e); }; } }
 function rifaiScriviOrg(bozza){ const f=document.querySelector('.chat-scrivi'); if(!f) return; f.innerHTML=formScriviOrg(); preparaTestoOrg(bozza); barraRispostaOrg(); }
