@@ -14,6 +14,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 <script src="notifiche.js"></script>
+<script src="vocali.js"></script>
 <style>
 :root{--tile:#F4F4F5;--card:#fff;--ink:#111111;--muted:#6B6C70;--line:#E1E1E4;--water:#EB0089;--nero:#000000;--grigio:#818286;--water-soft:#FDE6F2;--red:#C8333A;--yellow:#EB0089;--ok:#2E7D4F;
   --f:'Jost',system-ui,-apple-system,'Segoe UI',sans-serif;--fc:'Jost',system-ui,sans-serif;
@@ -181,6 +182,19 @@ main{max-width:640px;margin:0 auto;padding:16px}
 .chatscrivi textarea{flex:1;border:1px solid var(--line);border-radius:12px;padding:10px;font:inherit;resize:none;min-height:44px;max-height:30vh;background:#fff}
 .chatscrivi button{background:var(--water);color:#fff;border:0;border-radius:12px;padding:12px 16px;font-weight:600}
 .chatscrivi button:disabled{opacity:.5}
+.chatscrivi .mic{background:var(--card);color:var(--ink);border:1px solid var(--line);padding:11px 13px}
+.chatscrivi .rec{flex:1;display:flex;align-items:center;gap:8px;font-weight:600;padding:10px 4px}
+.chatscrivi .rec i{width:10px;height:10px;border-radius:50%;background:var(--red);animation:lampeggia 1s infinite}
+.chatscrivi .annulla{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+@keyframes lampeggia{50%{opacity:.25}}
+.chatrisp{position:sticky;bottom:calc(60px + env(safe-area-inset-bottom,0px));display:flex;gap:8px;align-items:center;background:var(--card);border:1px solid var(--line);border-left:3px solid var(--water);border-radius:10px;padding:6px 10px;font-size:.86rem;margin-top:6px}
+.chatrisp div{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chatrisp button{border:0;background:none;font-size:1rem;color:var(--muted);padding:2px 4px}
+.chatcorpo .cit{display:block;width:100%;text-align:left;border:0;border-left:3px solid var(--water);background:rgba(0,0,0,.05);border-radius:6px;padding:4px 8px;margin:2px 0 4px;font-size:.84rem;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chatcorpo .cit b{color:var(--water);display:block;font-size:.76rem}
+.chatcorpo .msg.lampo{box-shadow:0 0 0 3px var(--water)}
+.vocale{border:1px solid var(--line);background:#fff;border-radius:18px;padding:6px 14px;font-weight:600;min-width:96px;text-align:left;margin:2px 0}
+.vocale.suona{background:var(--water);color:#fff;border-color:var(--water)}
 #toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:8px;display:none;z-index:9;max-width:92vw}
 #toast.err{background:var(--red)}
 </style>
@@ -522,8 +536,8 @@ async function vistaMessaggi(){
     <div class="u">${g.ultimo ? (g.ultimo.cancellato?'<i>Messaggio cancellato</i>':esc((g.ultimo.mio?'Tu':g.ultimo.autore.split(' ')[0])+': '+g.ultimo.testo))+' · '+oraChat(g.ultimo.creato) : (g.descrizione?esc(g.descrizione):'Nessun messaggio')}</div></button>`).join('')+'</div>';
   riquadroNotifiche('notif');
 }
-async function apriChat(id){ Notifiche.pulisci(id); S.chatG=id; S.chatMsg=[]; S.chatInfo=null; S.chatAltri=false; window.scrollTo(0,0); await vistaChat(true); }
-function chiudiChat(){ S.chatG=null; clearInterval(S.chatGiro); vistaMessaggi(); window.scrollTo(0,0); }
+async function apriChat(id){ Notifiche.pulisci(id); S.chatRisp=null; S.chatG=id; S.chatMsg=[]; S.chatInfo=null; S.chatAltri=false; window.scrollTo(0,0); await vistaChat(true); }
+function chiudiChat(){ if(S.chatRec){ S.chatRec.rec.annulla(); S.chatRec=null; } S.chatRisp=null; S.chatG=null; clearInterval(S.chatGiro); vistaMessaggi(); window.scrollTo(0,0); }
 async function vistaChat(carica){
   const m=document.getElementById('main'); if(!m) return;
   if(carica || !S.chatInfo){
@@ -532,30 +546,94 @@ async function vistaChat(carica){
     if(S.vista!=='messaggi') return;
     if(r.error){ if(!accessoPerso.fatto){ toast(r.error.message||'Non riesco ad aprire il gruppo.',true); S.chatG=null; vistaMessaggi(); } return; }
     S.chatInfo=r.data.gruppo; S.chatMsg=r.data.messaggi||[]; S.chatAltri=!!r.data.altri;
+    await controllaExtra(); if(S.vista!=='messaggi') return;
     contaNonLetti();
   }
-  const g=S.chatInfo, bozza=document.getElementById('chatTesto')?.value||'';
+  const g=S.chatInfo, bozza=S.chatRec ? S.chatRec.bozza : document.getElementById('chatTesto')?.value||'';
+  if(S.chatRec){ S.chatRec.rec.annulla(); S.chatRec=null; }   // la pagina si ridisegna: la registrazione in corso si butta
   m.innerHTML=`<div class="chathead"><button onclick="chiudiChat()">‹</button><h2>${esc(g.nome)}</h2></div>
     <p class="note48" style="margin:0 0 10px">${g.descrizione?linkChat(g.descrizione)+'<br>':''}${(g.membri||[]).length===1?'1 persona':(g.membri||[]).length+' persone'}: ${esc((g.membri||[]).join(', '))}</p>
     <div class="chatcorpo" id="chatCorpo">${S.chatAltri?'<button class="btnsec" style="margin:0 0 6px" onclick="chatPrecedenti()">Messaggi precedenti</button>':''}${S.chatMsg.length?S.chatMsg.map(rigaChat).join(''):'<div class="vuoto">Nessun messaggio.</div>'}</div>
-    ${g.puoi_scrivere?`<form class="chatscrivi" onsubmit="mandaChat(event)"><textarea id="chatTesto" rows="1" maxlength="2000" placeholder="Scrivi un messaggio"></textarea><button>Invia</button></form>`
+    ${g.puoi_scrivere?`<form class="chatscrivi" onsubmit="mandaChat(event)">${formScrivi()}</form>`
       :'<p class="note48" style="text-align:center">In questo gruppo scrivono solo gli organizzatori.</p>'}`;
-  const t=document.getElementById('chatTesto'); if(t){ t.value=bozza; t.oninput=()=>{ t.style.height='auto'; t.style.height=Math.min(t.scrollHeight, innerHeight*0.3)+'px'; }; }
+  preparaTesto(bozza); barraRisposta();
   window.scrollTo(0, document.body.scrollHeight);
   avviaGiroChat();
 }
-function rigaChat(x){
-  return `<div class="msg ${x.mio?'mio':''} ${x.cancellato?'canc':''}" data-id="${x.id}">${x.mio?'':`<div class="chi">${esc(x.autore)}</div>`}
-    <div class="txt">${x.cancellato?'Messaggio cancellato':linkChat(x.testo)}</div>
-    <div class="ora">${x.mio&&!x.cancellato?`<button onclick="cancellaChat('${x.id}')">cancella</button>`:''}${oraChat(x.creato)}</div></div>`;
+// ---------- risposte e vocali (sql-chat-risposte-vocali.sql) ----------
+// S.chatExtra: il database sa già fare risposte e vocali (si controlla una volta, all'apertura del primo gruppo)
+async function controllaExtra(){
+  if(S.chatExtra!==undefined) return;
+  const r = await sb.rpc('tp_s_chat_audio', { p_sessione:S.sess, p_messaggio:'00000000-0000-0000-0000-000000000000' });
+  S.chatExtra = !manca(r.error);
 }
+Vocali.imposta(async id=>{ const r=await rpcIo('chat_audio', { p_messaggio:id }); if(r.error) throw new Error(r.error.message); return r.data; }, toast);
+function citazione(q){
+  if(!q) return '';
+  const t = q.cancellato ? '<i>Messaggio cancellato</i>' : q.audio ? '🎤 Messaggio vocale' : esc(q.testo);
+  return `<button type="button" class="cit" onclick="vaiAMsg('${q.id}')"><b>${esc(q.autore)}</b>${t}</button>`;
+}
+function vaiAMsg(id){
+  const el=document.querySelector(`#chatCorpo [data-id="${id}"]`);
+  if(!el){ toast('Il messaggio è più indietro: tocca «Messaggi precedenti».'); return; }
+  el.scrollIntoView({ block:'center', behavior:'smooth' }); el.classList.add('lampo'); setTimeout(()=>el.classList.remove('lampo'), 1500);
+}
+function rispondiChat(id){
+  const x=S.chatMsg.find(y=>y.id===id); if(!x) return;
+  S.chatRisp=x; barraRisposta();
+  document.getElementById('chatTesto')?.focus();
+}
+function barraRisposta(){
+  const f=document.querySelector('.chatscrivi'); if(!f) return;
+  document.getElementById('chatRisp')?.remove();
+  const x=S.chatRisp; if(!x) return;
+  f.insertAdjacentHTML('beforebegin', `<div class="chatrisp" id="chatRisp"><div>↩ <b>${esc(x.mio?'Tu':x.autore)}</b>: ${x.audio_sec?'🎤 Messaggio vocale':esc(x.testo)}</div><button type="button" onclick="S.chatRisp=null;barraRisposta()" aria-label="Non rispondere">✕</button></div>`);
+}
+function rigaChat(x){
+  const puoi = S.chatExtra && S.chatInfo && S.chatInfo.puoi_scrivere && !x.cancellato;
+  const corpo = x.cancellato ? 'Messaggio cancellato' : x.audio_sec ? Vocali.bottone(x.id, x.audio_sec) : linkChat(x.testo);
+  return `<div class="msg ${x.mio?'mio':''} ${x.cancellato?'canc':''}" data-id="${x.id}">${x.mio?'':`<div class="chi">${esc(x.autore)}</div>`}
+    ${x.cancellato?'':citazione(x.risposta)}<div class="txt">${corpo}</div>
+    <div class="ora">${puoi?`<button onclick="rispondiChat('${x.id}')">rispondi</button>`:''}${x.mio&&!x.cancellato?`<button onclick="cancellaChat('${x.id}')">cancella</button>`:''}${oraChat(x.creato)}</div></div>`;
+}
+// vocale: 🎤 accende il microfono; durante la registrazione la barra diventa ● 0:07 [✕] [Invia]. A 2 minuti si manda da solo.
+async function iniziaVocale(){
+  if(S.chatRec) return;
+  const f=document.querySelector('.chatscrivi'); if(!f) return;
+  const bozza=document.getElementById('chatTesto')?.value||'';
+  let rec;
+  try{ rec = await Vocali.avvia({ suTempo:t=>{ const e=document.getElementById('recTempo'); if(e) e.textContent=t; }, suLimite:()=>fineVocale(true) }); }
+  catch(e){ toast(e.message,true); return; }
+  S.chatRec={ rec, bozza };
+  f.innerHTML=`<div class="rec"><i></i><span id="recTempo">0:00</span> · registro…</div><button type="button" class="annulla" onclick="fineVocale(false)" aria-label="Annulla">✕</button><button type="button" id="recInvia" onclick="fineVocale(true)">Invia</button>`;
+}
+async function fineVocale(manda){
+  const s=S.chatRec; if(!s || s.finendo) return; s.finendo=true;
+  if(!manda){ s.rec.annulla(); S.chatRec=null; return rifaiScrivi(s.bozza); }
+  const b=document.getElementById('recInvia'); if(b){ b.disabled=true; b.textContent='Invio…'; }
+  let v; try{ v=await s.rec.ferma(); }catch(e){ S.chatRec=null; toast(e.message,true); return rifaiScrivi(s.bozza); }
+  const r = await rpcIo('chat_vocale', { p_gruppo:S.chatG, p_audio:v.audio, p_tipo:v.tipo, p_sec:v.sec, p_risposta:S.chatRisp?.id||null });
+  S.chatRec=null;
+  if(r.error){ if(!accessoPerso.fatto){ toast(r.error.message||'Vocale non inviato, riprova.',true); rifaiScrivi(s.bozza); } return; }
+  S.chatRisp=null; rifaiScrivi(s.bozza);
+  if(!S.chatMsg.some(x=>x.id===r.data.id)){ S.chatMsg.push(r.data); aggiungiMsg([r.data]); }
+  window.scrollTo(0, document.body.scrollHeight);
+}
+function formScrivi(){
+  return `<textarea id="chatTesto" rows="1" maxlength="2000" placeholder="Scrivi un messaggio"></textarea>${S.chatExtra&&Vocali.supportato()?'<button type="button" class="mic" onclick="iniziaVocale()" aria-label="Messaggio vocale">🎤</button>':''}<button>Invia</button>`;
+}
+function preparaTesto(bozza){
+  const t=document.getElementById('chatTesto'); if(!t) return;
+  t.value=bozza||''; t.oninput=()=>{ t.style.height='auto'; t.style.height=Math.min(t.scrollHeight, innerHeight*0.3)+'px'; };
+}
+function rifaiScrivi(bozza){ const f=document.querySelector('.chatscrivi'); if(!f) return; f.innerHTML=formScrivi(); preparaTesto(bozza); barraRisposta(); }
 async function mandaChat(ev){
   ev.preventDefault(); const t=document.getElementById('chatTesto'), testo=(t.value||'').trim(); if(!testo) return;
-  const b=ev.target.querySelector('button'); b.disabled=true;
-  const r = await rpcIo('chat_scrivi', { p_gruppo:S.chatG, p_testo:testo });
+  const b=ev.target.querySelector('button:not([type=button])'); b.disabled=true;
+  const r = await rpcIo('chat_scrivi', S.chatRisp ? { p_gruppo:S.chatG, p_testo:testo, p_risposta:S.chatRisp.id } : { p_gruppo:S.chatG, p_testo:testo });
   b.disabled=false;
   if(r.error){ if(!accessoPerso.fatto) toast(r.error.message||'Non inviato, riprova.',true); return; }
-  t.value=''; t.style.height='';
+  t.value=''; t.style.height=''; S.chatRisp=null; barraRisposta();
   if(!S.chatMsg.some(x=>x.id===r.data.id)){ S.chatMsg.push(r.data); aggiungiMsg([r.data]); }
   window.scrollTo(0, document.body.scrollHeight);
 }

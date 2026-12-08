@@ -15,6 +15,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 <script src="notifiche.js"></script>
+<script src="vocali.js"></script>
 <style>
 :root{
   --tile:#F4F4F5; --card:#fff; --ink:#111111; --muted:#6B6C70; --line:#E1E1E4;
@@ -328,6 +329,17 @@ dialog::backdrop{background:rgba(18,48,58,.45)}
 .chat .msg.canc .txt{font-style:italic;color:var(--muted)}
 .chat-scrivi{display:flex;gap:8px;margin-top:10px;align-items:flex-end}
 .chat-scrivi textarea{flex:1;border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;resize:vertical;min-height:44px}
+.chat-scrivi .rec{flex:1;display:flex;align-items:center;gap:8px;font-weight:600;padding:10px 4px}
+.chat-scrivi .rec i{width:10px;height:10px;border-radius:50%;background:var(--red);animation:lampeggia 1s infinite}
+@keyframes lampeggia{50%{opacity:.25}}
+.chat-risp{display:flex;gap:8px;align-items:center;background:var(--card);border:1px solid var(--line);border-left:3px solid var(--water);border-radius:8px;padding:6px 10px;font-size:.88rem;margin-top:10px}
+.chat-risp div{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-risp button{border:0;background:none;font-size:1rem;color:var(--muted);padding:2px 4px;cursor:pointer}
+.chat .msg .cit{display:block;width:100%;text-align:left;border:0;border-left:3px solid var(--water);background:rgba(0,0,0,.05);border-radius:6px;padding:4px 8px;margin:2px 0 4px;font:inherit;font-size:.84rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.chat .msg .cit b{color:var(--water);display:block;font-size:.76rem}
+.chat .msg.lampo{box-shadow:0 0 0 3px var(--water)}
+.vocale{border:1px solid var(--line);background:#fff;border-radius:18px;padding:6px 14px;font:inherit;font-weight:600;min-width:96px;text-align:left;margin:2px 0;cursor:pointer}
+.vocale.suona{background:var(--water);color:#fff;border-color:var(--water)}
 .membri-lista{max-height:46vh;overflow-y:auto;border:1px solid var(--line);border-radius:8px;padding:4px 10px;margin-top:8px}
 .membri-lista label{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
 .gruppo-box{background:#E7F3EC;border:1px solid #BFE0CB;border-radius:10px;padding:10px 12px}
@@ -3334,6 +3346,8 @@ async function caricaChat(){
     sb.from('tp_chat_messaggi').select('gruppo_id,creato,autore_id,cancellato').order('creato',{ascending:false}).limit(2000)]);
   if(g.error || m.error || k.error){ S.chat.manca=true; return false; }
   S.chat.manca=false; S.chat.gruppi=g.data; S.chat.membri=m.data;
+  // risposte e vocali (sql-chat-risposte-vocali.sql): si controlla una volta se il database li sa già fare
+  if(S.chat.extra===undefined) S.chat.extra = !(await sb.from('tp_chat_messaggi').select('audio_sec').limit(1)).error;
   // chi ha le notifiche attive (sql-notifiche.sql); senza lo script resta null e non si mostra niente
   const p = await sb.from('tp_push').select('collaboratore_id,tipo');
   S.chat.push = p.error ? null : new Set(p.data.filter(x=>x.tipo==='cal').map(x=>x.collaboratore_id));
@@ -3351,7 +3365,7 @@ async function vistaMessaggi(){
   S.chat.caricato=true; await caricaChat(); if(S.tab!=='messaggi' || S.chat.aperto) return;
   if(S.chat.manca){ m.innerHTML='<div class="vuoto">La chat non è ancora attiva: va incollato <b>sql-chat.sql</b> nel SQL editor di Supabase.</div>'; return; }
   const ord=[...S.chat.gruppi].sort((a,b)=>(a.archiviato-b.archiviato) || String(S.chat.ultimi[b.id]?.ultimo||b.creato).localeCompare(String(S.chat.ultimi[a.id]?.ultimo||a.creato)));
-  let h='<div id="notifOrg"></div><div class="barra"><span class="note" style="margin-right:auto">Gruppi di messaggi con i collaboratori: li leggono nel calendario, in <b>Fay Chat</b>. Solo testo e link.</span><button class="btn pri" onclick="formChatGruppo()">Nuovo gruppo</button></div>';
+  let h='<div id="notifOrg"></div><div class="barra"><span class="note" style="margin-right:auto">Gruppi di messaggi con i collaboratori: li leggono nel calendario, in <b>Fay Chat</b>. Testo, link e vocali (fino a 2 minuti); con «rispondi» si cita un messaggio.</span><button class="btn pri" onclick="formChatGruppo()">Nuovo gruppo</button></div>';
   if(!ord.length) h+='<div class="vuoto">Nessun gruppo. Creane uno: per esempio "Christmas World" con chi lavora lì, oppure "Avvisi piscine" per orari e indirizzi.</div>';
   h+='<div class="lista">'+ord.map(g=>{ const u=S.chat.ultimi[g.id], n=membriChat(g.id).length;
     return `<div class="riga ${g.archiviato?'off':''}" style="cursor:pointer" onclick="apriChatGruppo('${g.id}')">
@@ -3373,8 +3387,9 @@ async function apriChatDaAvviso(id){
   await caricaChat();
   if(S.tab==='messaggi' && S.chat.gruppi.some(g=>g.id===id)) apriChatGruppo(id);
 }
-async function apriChatGruppo(id){ Notifiche.pulisci(id); S.chat.aperto=id; S.chat.msg=[]; S.chat.firma=''; await caricaMessaggiGruppo(); vistaChatGruppo(); avviaGiroChatOrg(); }
-function chiudiChatGruppo(){ S.chat.aperto=null; clearInterval(S.chat.giro); vistaMessaggi(); }
+async function apriChatGruppo(id){ Notifiche.pulisci(id); fermaVocaleOrg(); S.chat.risp=null; S.chat.aperto=id; S.chat.msg=[]; S.chat.firma=''; await caricaMessaggiGruppo(); vistaChatGruppo(); avviaGiroChatOrg(); }
+function fermaVocaleOrg(){ if(S.chat.rec){ S.chat.rec.rec.annulla(); S.chat.rec=null; } }
+function chiudiChatGruppo(){ fermaVocaleOrg(); S.chat.risp=null; S.chat.aperto=null; clearInterval(S.chat.giro); vistaMessaggi(); }
 async function caricaMessaggiGruppo(){
   const id=S.chat.aperto; if(!id) return false;
   const { data, error } = await sb.from('tp_chat_messaggi').select('*').eq('gruppo_id',id).order('creato',{ascending:false}).limit(200);
@@ -3387,7 +3402,8 @@ async function caricaMessaggiGruppo(){
 }
 function vistaChatGruppo(){
   const g=S.chat.gruppi.find(x=>x.id===S.chat.aperto), m=document.getElementById('main'); if(!g||!m) return;
-  const vecchio=document.getElementById('chatTesto'), bozza=vecchio?vecchio.value:'';
+  const vecchio=document.getElementById('chatTesto'), bozza=S.chat.rec ? S.chat.rec.bozza : vecchio?vecchio.value:'';
+  fermaVocaleOrg();   // la pagina si ridisegna: la registrazione in corso si butta
   const membri=membriChat(g.id);
   m.innerHTML=`<div class="barra"><button class="btn pic" onclick="chiudiChatGruppo()">‹ Gruppi</button>
       <b style="font:700 1.15rem var(--fc);margin-right:auto">${esc(g.nome)}${g.solo_org?' <span class="tag">solo avvisi</span>':''}${g.archiviato?' <span class="tag">archiviato</span>':''}</b>
@@ -3397,8 +3413,8 @@ function vistaChatGruppo(){
     ${g.descrizione?`<p class="note" style="margin:-6px 0 10px">${testoChatOrg(g.descrizione)}</p>`:''}
     <div class="chat" id="chatLista">${S.chat.msg.length?S.chat.msg.map(rigaChatOrg).join(''):'<div class="note" style="text-align:center">Nessun messaggio. Scrivi il primo qui sotto.</div>'}</div>
     ${g.archiviato?'<p class="note">Gruppo archiviato: i ragazzi non lo vedono più. Per riattivarlo vai su Impostazioni.</p>'
-      :`<form class="chat-scrivi" onsubmit="mandaChatOrg(event)"><textarea id="chatTesto" rows="2" maxlength="2000" placeholder="Scrivi un messaggio… (i link diventano cliccabili)"></textarea><button class="btn pri">Invia</button></form>`}`;
-  const t=document.getElementById('chatTesto'); if(t){ t.value=bozza; t.onkeydown=e=>{ if(e.key==='Enter' && (e.ctrlKey||e.metaKey)) mandaChatOrg(e); }; }
+      :`<form class="chat-scrivi" onsubmit="mandaChatOrg(event)">${formScriviOrg()}</form>`}`;
+  preparaTestoOrg(bozza); barraRispostaOrg();
   const l=document.getElementById('chatLista'); l.scrollTop=l.scrollHeight;
 }
 // rifà solo l'elenco dei messaggi (la casella di scrittura resta com'è, con il cursore dentro)
@@ -3408,18 +3424,68 @@ function ridisegnaChat(){
   l.innerHTML = S.chat.msg.length ? S.chat.msg.map(rigaChatOrg).join('') : '<div class="note" style="text-align:center">Nessun messaggio. Scrivi il primo qui sotto.</div>';
   if(inFondo) l.scrollTop = l.scrollHeight;
 }
+// ---------- risposte e vocali (sql-chat-risposte-vocali.sql, vocali.js) ----------
+Vocali.imposta(async id=>{ const r=await sb.rpc('tp_org_chat_audio', { p_messaggio:id }); if(r.error) throw new Error(r.error.message); return r.data; }, toast);
+const nomeAutoreOrg = x => x.autore_id===S.me.id ? 'Tu' : (collabById(x.autore_id)?.nome || 'Organizzatori');
+function citazioneOrg(id){
+  if(!id) return '';
+  const q=S.chat.msg.find(y=>y.id===id);
+  const t = !q ? '<i>Messaggio precedente</i>' : q.cancellato ? '<i>Messaggio cancellato</i>' : q.audio_sec ? '🎤 Messaggio vocale' : esc(q.testo);
+  return `<button type="button" class="cit" onclick="vaiAMsgOrg('${id}')">${q?`<b>${esc(nomeAutoreOrg(q))}</b>`:''}${t}</button>`;
+}
+function vaiAMsgOrg(id){
+  const el=document.querySelector(`#chatLista [data-id="${id}"]`);
+  if(!el){ toast('Il messaggio è troppo indietro per essere mostrato qui.'); return; }
+  el.scrollIntoView({ block:'center', behavior:'smooth' }); el.classList.add('lampo'); setTimeout(()=>el.classList.remove('lampo'), 1500);
+}
+function rispondiChatOrg(id){ S.chat.risp=S.chat.msg.find(y=>y.id===id)||null; barraRispostaOrg(); document.getElementById('chatTesto')?.focus(); }
+function barraRispostaOrg(){
+  document.getElementById('chatRisp')?.remove();
+  const f=document.querySelector('.chat-scrivi'), x=S.chat.risp; if(!f || !x) return;
+  f.insertAdjacentHTML('beforebegin', `<div class="chat-risp" id="chatRisp"><div>↩ <b>${esc(nomeAutoreOrg(x))}</b>: ${x.audio_sec?'🎤 Messaggio vocale':esc(x.testo)}</div><button type="button" onclick="S.chat.risp=null;barraRispostaOrg()" title="Non rispondere">✕</button></div>`);
+}
+function formScriviOrg(){
+  return `<textarea id="chatTesto" rows="2" maxlength="2000" placeholder="Scrivi un messaggio… (i link diventano cliccabili)"></textarea>${S.chat.extra&&Vocali.supportato()?'<button type="button" class="btn" onclick="iniziaVocaleOrg()" title="Messaggio vocale (massimo 2 minuti)">🎤</button>':''}<button class="btn pri">Invia</button>`;
+}
+function preparaTestoOrg(bozza){ const t=document.getElementById('chatTesto'); if(t){ t.value=bozza||''; t.onkeydown=e=>{ if(e.key==='Enter' && (e.ctrlKey||e.metaKey)) mandaChatOrg(e); }; } }
+function rifaiScriviOrg(bozza){ const f=document.querySelector('.chat-scrivi'); if(!f) return; f.innerHTML=formScriviOrg(); preparaTestoOrg(bozza); barraRispostaOrg(); }
+async function iniziaVocaleOrg(){
+  if(S.chat.rec) return;
+  const f=document.querySelector('.chat-scrivi'); if(!f) return;
+  const bozza=document.getElementById('chatTesto')?.value||'';
+  let rec;
+  try{ rec = await Vocali.avvia({ suTempo:t=>{ const e=document.getElementById('recTempo'); if(e) e.textContent=t; }, suLimite:()=>fineVocaleOrg(true) }); }
+  catch(e){ toast(e.message,true); return; }
+  S.chat.rec={ rec, bozza };
+  f.innerHTML=`<div class="rec"><i></i><span id="recTempo">0:00</span> · registro… (massimo 2 minuti)</div><button type="button" class="btn" onclick="fineVocaleOrg(false)">Annulla</button><button type="button" class="btn pri" id="recInvia" onclick="fineVocaleOrg(true)">Invia</button>`;
+}
+async function fineVocaleOrg(manda){
+  const s=S.chat.rec; if(!s || s.finendo) return; s.finendo=true;
+  if(!manda){ s.rec.annulla(); S.chat.rec=null; return rifaiScriviOrg(s.bozza); }
+  const b=document.getElementById('recInvia'); if(b){ b.disabled=true; b.textContent='Invio…'; }
+  let v; try{ v=await s.rec.ferma(); }catch(e){ S.chat.rec=null; toast(e.message,true); return rifaiScriviOrg(s.bozza); }
+  const { error } = await sb.rpc('tp_org_chat_vocale', { p_gruppo:S.chat.aperto, p_audio:v.audio, p_tipo:v.tipo, p_sec:v.sec, p_risposta:S.chat.risp?.id||null });
+  S.chat.rec=null;
+  if(error){ toast(error.message||'Vocale non inviato, riprova.',true); return rifaiScriviOrg(s.bozza); }
+  S.chat.risp=null; rifaiScriviOrg(s.bozza);
+  await caricaMessaggiGruppo(); ridisegnaChat(); const l=document.getElementById('chatLista'); if(l) l.scrollTop=l.scrollHeight;
+}
 function rigaChatOrg(x){
   const c=collabById(x.autore_id), mio=x.autore_id===S.me.id;
-  return `<div class="msg ${mio?'mio':''} ${x.cancellato?'canc':''}">${mio?'':`<div class="chi">${esc(c?c.nome:'—')}</div>`}
-    <div class="txt">${x.cancellato?'Messaggio cancellato':testoChatOrg(x.testo)}</div>
-    <div class="ora">${x.cancellato?'':`<button type="button" onclick="cancellaChatOrg('${x.id}')">cancella</button>`}${oraChatOrg(x.creato)}</div></div>`;
+  const corpo = x.cancellato ? 'Messaggio cancellato' : x.audio_sec ? Vocali.bottone(x.id, x.audio_sec) : testoChatOrg(x.testo);
+  const g=S.chat.gruppi.find(y=>y.id===x.gruppo_id), puoi=S.chat.extra && !x.cancellato && g && !g.archiviato;
+  return `<div class="msg ${mio?'mio':''} ${x.cancellato?'canc':''}" data-id="${x.id}">${mio?'':`<div class="chi">${esc(c?c.nome:'—')}</div>`}
+    ${x.cancellato?'':citazioneOrg(x.risposta_a)}<div class="txt">${corpo}</div>
+    <div class="ora">${puoi?`<button type="button" onclick="rispondiChatOrg('${x.id}')">rispondi</button>`:''}${x.cancellato?'':`<button type="button" onclick="cancellaChatOrg('${x.id}')">cancella</button>`}${oraChatOrg(x.creato)}</div></div>`;
 }
 async function mandaChatOrg(ev){
   ev.preventDefault(); const t=document.getElementById('chatTesto'), testo=(t.value||'').trim(); if(!testo) return;
-  const b=document.querySelector('.chat-scrivi button'); b.disabled=true;
-  const { error } = await sb.from('tp_chat_messaggi').insert({ gruppo_id:S.chat.aperto, testo });
+  const b=document.querySelector('.chat-scrivi button.pri'); b.disabled=true;
+  const rec={ gruppo_id:S.chat.aperto, testo }; if(S.chat.risp) rec.risposta_a=S.chat.risp.id;
+  const { error } = await sb.from('tp_chat_messaggi').insert(rec);
   b.disabled=false; if(errore(error)) return;
-  t.value=''; await caricaMessaggiGruppo(); ridisegnaChat(); const l=document.getElementById('chatLista'); if(l) l.scrollTop=l.scrollHeight; t.focus();
+  t.value=''; S.chat.risp=null; barraRispostaOrg();
+  await caricaMessaggiGruppo(); ridisegnaChat(); const l=document.getElementById('chatLista'); if(l) l.scrollTop=l.scrollHeight; t.focus();
 }
 async function cancellaChatOrg(id){
   if(!confirm('Cancellare questo messaggio? I ragazzi vedranno "Messaggio cancellato".')) return;
