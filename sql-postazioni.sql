@@ -152,9 +152,9 @@ drop policy if exists tp_postazioni_org on public.tp_postazioni;
 create policy tp_postazioni_org on public.tp_postazioni
   for all to authenticated
   using (exists (select 1 from public.tp_collaboratori c
-                  where lower(c.email) = lower(auth.jwt() ->> 'email') and c.attivo and c.organizzatore))
+                  where lower(c.email) = lower((select auth.jwt()) ->> 'email') and c.attivo and c.organizzatore))
   with check (exists (select 1 from public.tp_collaboratori c
-                  where lower(c.email) = lower(auth.jwt() ->> 'email') and c.attivo and c.organizzatore));
+                  where lower(c.email) = lower((select auth.jwt()) ->> 'email') and c.attivo and c.organizzatore));
 
 grant select, insert, update, delete on public.tp_postazioni to authenticated;
 
