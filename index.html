@@ -316,7 +316,7 @@ dialog::backdrop{background:rgba(18,48,58,.45)}
 
 .cand{display:grid;grid-template-columns:1fr auto;gap:4px 10px;padding:10px 0;border-bottom:1px solid var(--line);align-items:center}
 .cand .n{font-weight:600}
-/* chat (scheda Messaggi) */
+/* chat (scheda Fay Chat) */
 .chat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;max-height:60vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
 .chat .msg{max-width:78%;align-self:flex-start;background:#F1F1F3;border-radius:12px;padding:7px 11px}
 .chat .msg.mio{align-self:flex-end;background:#FDE6F2}
@@ -713,7 +713,7 @@ async function ricarica(){ await caricaMese(); disegna(); }
 
 // ---------- struttura ----------
 function disegna(){
-  const tabs=[['turni','Eventi'],['disponibilita','Candidature'],['collaboratori','Collaboratori'],['messaggi','Messaggi'],['piscine','Sedi'],['postazioni','Postazioni'],['incassi','Incassi'],['riepilogo','Riepilogo']];
+  const tabs=[['turni','Eventi'],['disponibilita','Candidature'],['collaboratori','Collaboratori'],['messaggi','Fay Chat'],['piscine','Sedi'],['postazioni','Postazioni'],['incassi','Incassi'],['riepilogo','Riepilogo']];
   document.getElementById('app').innerHTML = `
   <header>
     <div class="top"><img class="logo" src="logo-bianco.png" alt="Frame About You"><h1>Turni</h1><span class="chi">${esc(S.me.nome)}</span><button onclick="esci()">Esci</button></div>
@@ -819,7 +819,7 @@ function cardEvento(e, turni, solo){
     <div class="ev-stat"><span>${turni.length} turni questo mese</span>${validi.length?`${statCand}<span>squadre pubblicate ${pubb}/${validi.length}</span>`:''}${ann?`<span class="ko">annullati ${ann}</span>`:''}</div>
     <div class="azioni"><button class="btn pic ${aperto?'':'pri'}" onclick="apriEvento('${key}',${!aperto})">${aperto?'Nascondi turni':'Mostra turni'}</button>
       ${e && validi.length>pubb?`<button class="btn pic pri" onclick="pubblicaEvento('${e.id}')">Pubblica squadre (${validi.length-pubb})</button>`:''}
-      ${e && validi.length?`<button class="btn pic" onclick="avvisaEvento('${e.id}')">Avvisa su WhatsApp</button><button class="btn pic" onclick="gruppoEvento('${e.id}')" title="Crea o aggiorna nella scheda Messaggi il gruppo con chi è in squadra, con indirizzo, orari e postazioni">Gruppo chat</button>`:''}${e && pubb?`<button class="btn pic" onclick="ritiraEvento('${e.id}')">Ritira squadre (${pubb})</button>`:''}
+      ${e && validi.length?`<button class="btn pic" onclick="avvisaEvento('${e.id}')">Avvisa su WhatsApp</button><button class="btn pic" onclick="gruppoEvento('${e.id}')" title="Crea o aggiorna in Fay Chat il gruppo con chi è in squadra, con indirizzo, orari e postazioni">Gruppo chat</button>`:''}${e && pubb?`<button class="btn pic" onclick="ritiraEvento('${e.id}')">Ritira squadre (${pubb})</button>`:''}
       ${e?`<button class="btn pic ${e.mostra_colleghi?'pri':''}" aria-pressed="${!!e.mostra_colleghi}" title="Se acceso, chi è in squadra vede chi lavora con lui quel giorno" onclick="colleghiEvento('${e.id}')">Colleghi visibili: ${e.mostra_colleghi?'sì':'no'}</button><button class="btn pic ${e.squadre_pubbliche?'pri':''}" aria-pressed="${!!e.squadre_pubbliche}" title="Se acceso, nel calendario tutti i collaboratori vedono la scheda Squadre con tutti i turni dell'evento e chi c'è" onclick="squadrePerTutti('${e.id}')">Squadre per tutti: ${e.squadre_pubbliche?'sì':'no'}</button>`:''}
       ${e && !S.postMancanti?`<button class="btn pic" onclick="formPostEvento('${e.id}')">Postazioni (${postDiEvento(e).length})</button>`:''}
       ${e?`<button class="btn pic" onclick="apriCalEvento('${e.id}')">Calendario posti</button><button class="btn pic" onclick="formEvento('${e.id}')">Modifica evento</button><details class="menu"><summary class="btn pic" aria-label="Altre azioni">⋯</summary><div class="menu-b"><button class="btn pic del" onclick="eliminaEvento('${e.id}')">Elimina evento</button></div></details>`:''}</div>`;
@@ -3312,7 +3312,7 @@ async function eliminaCollab(id){
 
 // ---------- MESSAGGI (chat interna, sql-chat.sql) ----------
 // Gli organizzatori vedono tutti i gruppi, scelgono chi c'è dentro e scrivono. I ragazzi leggono e scrivono dal calendario
-// (scheda Messaggi), solo nei gruppi in cui sono. Solo testo: i link diventano cliccabili. Gruppo "solo avvisi" = scrivono solo gli organizzatori.
+// (scheda Fay Chat), solo nei gruppi in cui sono. Solo testo: i link diventano cliccabili. Gruppo "solo avvisi" = scrivono solo gli organizzatori.
 S.chat = { aperto:null, gruppi:[], membri:[], ultimi:{}, msg:[], firma:'' };
 function testoChatOrg(t){ return esc(t).replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g, '<a href="$1" target="_blank" rel="noopener">$1</a>'); }
 function oraChatOrg(iso){ const d=new Date(iso), oggi=new Date(); const h=d.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});
@@ -3342,7 +3342,7 @@ async function vistaMessaggi(){
   S.chat.caricato=true; await caricaChat(); if(S.tab!=='messaggi' || S.chat.aperto) return;
   if(S.chat.manca){ m.innerHTML='<div class="vuoto">La chat non è ancora attiva: va incollato <b>sql-chat.sql</b> nel SQL editor di Supabase.</div>'; return; }
   const ord=[...S.chat.gruppi].sort((a,b)=>(a.archiviato-b.archiviato) || String(S.chat.ultimi[b.id]?.ultimo||b.creato).localeCompare(String(S.chat.ultimi[a.id]?.ultimo||a.creato)));
-  let h='<div id="notifOrg"></div><div class="barra"><span class="note" style="margin-right:auto">Gruppi di messaggi con i collaboratori: li leggono nel calendario, scheda <b>Messaggi</b>. Solo testo e link.</span><button class="btn pri" onclick="formChatGruppo()">Nuovo gruppo</button></div>';
+  let h='<div id="notifOrg"></div><div class="barra"><span class="note" style="margin-right:auto">Gruppi di messaggi con i collaboratori: li leggono nel calendario, in <b>Fay Chat</b>. Solo testo e link.</span><button class="btn pri" onclick="formChatGruppo()">Nuovo gruppo</button></div>';
   if(!ord.length) h+='<div class="vuoto">Nessun gruppo. Creane uno: per esempio "Christmas World" con chi lavora lì, oppure "Avvisi piscine" per orari e indirizzi.</div>';
   h+='<div class="lista">'+ord.map(g=>{ const u=S.chat.ultimi[g.id], n=membriChat(g.id).length;
     return `<div class="riga ${g.archiviato?'off':''}" style="cursor:pointer" onclick="apriChatGruppo('${g.id}')">
@@ -3356,7 +3356,7 @@ async function vistaMessaggi(){
 // ---------- NOTIFICHE (sql-notifiche.sql + notifiche.js): gli organizzatori ricevono gli avvisi di TUTTI i gruppi ----------
 const salvaPushOrg = (endpoint, p256dh, auth) => sb.rpc('tp_org_push_salva', { p_endpoint:endpoint, p_p256dh:p256dh, p_auth:auth });
 const togliPushOrg = endpoint => sb.rpc('tp_org_push_togli', { p_endpoint:endpoint });
-// avviso toccato: porta alla scheda Messaggi e apre quel gruppo
+// avviso toccato: porta alla scheda Fay Chat e apre quel gruppo
 async function apriChatDaAvviso(id){
   if(document.querySelector('dialog[open]')) chiudiDialog();
   S.tab='messaggi'; S.chat.aperto=null; clearInterval(S.chat.giro);
@@ -3426,11 +3426,11 @@ function avviaGiroChatOrg(){
     if(await caricaMessaggiGruppo()) ridisegnaChat();
   }, 5000);
 }
-// per chi non ha attivato le notifiche sul telefono: manda nel WhatsApp un avviso con il link alla scheda Messaggi
+// per chi non ha attivato le notifiche sul telefono: manda nel WhatsApp un avviso con il link alla scheda Fay Chat
 function avvisaGruppoWa(id){
   const g=S.chat.gruppi.find(x=>x.id===id);
   const link=new URL('calendario.html?vista=messaggi', location.href).href;
-  window.open('https://wa.me/?text='+encodeURIComponent('Nuovo messaggio nel gruppo «'+g.nome+'» di Frame About You. Lo trovi nel calendario, scheda Messaggi: '+link),'_blank','noopener');
+  window.open('https://wa.me/?text='+encodeURIComponent('Nuovo messaggio nel gruppo «'+g.nome+'» di Frame About You. Lo trovi nel calendario, in Fay Chat: '+link),'_blank','noopener');
 }
 function formChatGruppo(id){
   const g = id ? S.chat.gruppi.find(x=>x.id===id) : null;
@@ -3459,7 +3459,7 @@ async function eliminaChatGruppo(id){
   chiudiDialog(); S.chat.aperto=null; await caricaChat(); toast('Gruppo eliminato.'); vistaMessaggi();
 }
 // ---------- GRUPPO CHAT DELL'EVENTO (tasto «Gruppo chat» nella scheda Eventi) ----------
-// Crea nella scheda Messaggi il gruppo dell'evento con dentro tutti quelli in squadra (turni da oggi in poi, non annullati)
+// Crea nella scheda Fay Chat il gruppo dell'evento con dentro tutti quelli in squadra (turni da oggi in poi, non annullati)
 // e un primo messaggio con date, orari, indirizzo con il link di Google Maps e postazioni (il testo si può ritoccare prima).
 // Il gruppo resta collegato all'evento (colonna evento_id, sql-chat-eventi.sql): ripremendo il tasto si aggiungono
 // i nuovi in squadra e, se si vuole, si mandano di nuovo le informazioni aggiornate.
@@ -3486,7 +3486,7 @@ function testoInfoEvento(e, turni){
 // lo stesso tasto anche sul turno (finestra del giorno in Candidature e dettaglio del turno): apre il gruppo dell'evento del turno
 function tastoGruppoChat(t, chiudi){
   if(!t.evento_id) return '';
-  return `<button type="button" class="btn pic" onclick="${chiudi?'chiudiDialog(); ':''}gruppoEvento('${t.evento_id}')" title="Gruppo nella scheda Messaggi con chi è in squadra nell'evento e gli organizzatori, con indirizzo, orari e postazioni">Gruppo chat</button>`;
+  return `<button type="button" class="btn pic" onclick="${chiudi?'chiudiDialog(); ':''}gruppoEvento('${t.evento_id}')" title="Gruppo in Fay Chat con chi è in squadra nell'evento e gli organizzatori, con indirizzo, orari e postazioni">Gruppo chat</button>`;
 }
 // gli organizzatori sono sempre nei gruppi (così li vedono anche dal calendario e i ragazzi sanno chi c'è)
 const organizzatoriAttivi = () => S.collab.filter(c=>c.organizzatore && c.attivo).sort((a,b)=>a.nome.localeCompare(b.nome));
@@ -3518,7 +3518,7 @@ async function gruppoEvento(id){
   const campoInfo=`<textarea name="info" rows="12" maxlength="2000" style="width:100%;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;font-size:.9rem">${esc(info)}</textarea>`;
   if(!g){
     apriDialog('Gruppo chat · '+nome, `
-      <p class="note" style="margin:0 0 8px">Nella scheda <b>Messaggi</b> si crea il gruppo «${esc(nome)}» con chi è in squadra nei turni da oggi in poi e gli organizzatori, e questo primo messaggio. Chi ha le notifiche attive riceve l'avviso.</p>
+      <p class="note" style="margin:0 0 8px">In <b>Fay Chat</b> si crea il gruppo «${esc(nome)}» con chi è in squadra nei turni da oggi in poi e gli organizzatori, e questo primo messaggio. Chi ha le notifiche attive riceve l'avviso.</p>
       <p style="margin:0 0 4px"><b>In squadra (${d.squadra.length})</b>: ${d.squadra.length?nomiChat(d.squadra):'nessuno per ora — potrai aggiungerli dopo ripremendo «Gruppo chat».'}</p>
       <p style="margin:0 0 10px"><b>Organizzatori (${d.org.length})</b>: ${nomiChat(d.org)}</p>
       <p class="note" style="margin:0 0 4px">Primo messaggio (puoi correggerlo):</p>${campoInfo}

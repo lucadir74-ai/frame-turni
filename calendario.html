@@ -156,7 +156,7 @@ main{max-width:640px;margin:0 auto;padding:16px}
 .blocco .dueb{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .blocco .dueb label,.blocco .dueb input{min-width:0}
 .blocco input[type=date]{font-size:.92rem;padding:9px 6px}
-/* Messaggi (chat) */
+/* Fay Chat (scheda messaggi) */
 .seg .badge[hidden]{display:none}
 @media (max-width:420px){ .seg{padding:0 4px} .seg button{font-size:.84rem;padding:9px 3px;letter-spacing:-.01em} }
 .seg .badge{display:inline-block;min-width:18px;height:18px;line-height:18px;border-radius:9px;background:var(--water);color:#fff;font-size:.72rem;padding:0 5px;margin-left:3px;vertical-align:1px}
@@ -455,7 +455,7 @@ function disegna(){
   if(S.vista==='messaggi' && !S.chatOk) S.vista='cal';   // chat non attiva (SQL non lanciato) o telefono non ancora collegato
   document.getElementById('app').innerHTML = `<header>
     <div class="top"><img class="logo" src="logo-bianco.png" alt="Frame About You"><h1>Ciao ${esc(S.io.nome)}</h1><button onclick="cambiaNome()">Non sei tu?</button></div>
-    <div class="seg"><button aria-current="${S.vista==='cal'}" onclick="vai('cal')">Calendario</button><button aria-current="${S.vista==='miei'||S.vista==='incassi'}" onclick="vai('miei')">I miei turni</button>${(S.squadre||[]).length||S.vista==='squadre'?`<button aria-current="${S.vista==='squadre'}" onclick="vai('squadre')">Squadre</button>`:''}${S.chatOk?`<button aria-current="${S.vista==='messaggi'}" onclick="vai('messaggi')">Messaggi<span class="badge" id="nonLetti" ${S.nonLetti?'':'hidden'}>${S.nonLetti||''}</span></button>`:''}<button aria-current="${S.vista==='profilo'}" onclick="vai('profilo')">Profilo</button></div>
+    <div class="seg"><button aria-current="${S.vista==='cal'}" onclick="vai('cal')">Calendario</button><button aria-current="${S.vista==='miei'||S.vista==='incassi'}" onclick="vai('miei')">I miei turni</button>${(S.squadre||[]).length||S.vista==='squadre'?`<button aria-current="${S.vista==='squadre'}" onclick="vai('squadre')">Squadre</button>`:''}${S.chatOk?`<button aria-current="${S.vista==='messaggi'}" onclick="vai('messaggi')">Fay Chat<span class="badge" id="nonLetti" ${S.nonLetti?'':'hidden'}>${S.nonLetti||''}</span></button>`:''}<button aria-current="${S.vista==='profilo'}" onclick="vai('profilo')">Profilo</button></div>
     <div class="corsia"></div></header><main id="main"></main>`;
   S.vista==='incassi' ? vistaIncassi() : S.vista==='miei' ? vistaTurni() : S.vista==='profilo' ? vistaProfilo() : S.vista==='squadre' ? vistaSquadre() : S.vista==='messaggi' ? vistaMessaggi() : vistaCal();
 }
