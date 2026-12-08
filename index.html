@@ -881,6 +881,7 @@ function cardTurno(t){
           <div class="azioni">
             <button class="btn pic ${t.pubblicato?'':'pri'}" ${t.pubblicato||a.ass.length?'':'disabled'} onclick="pubblicaGC('${t.id}',${!t.pubblicato})">${t.pubblicato?'Ritira la pubblicazione':'Pubblica squadra'}</button>
             ${t.pubblicato?`<button class="btn pic" ${a.ass.length?'':'disabled'} onclick="formGruppo('${t.id}')">Gruppo WhatsApp${t.gruppo_link?' ✓':''}</button>`:''}
+            ${tastoGruppoChat(t)}
             <button class="btn pic" onclick="formAssegna('${t.id}')">Tutti i collaboratori</button>
             <button class="btn pic" ${a.nS?'':'disabled title="Assegna prima lo stampatore"'} onclick="formLinkIncassi('${t.id}')">Link incassi</button>
             <button class="btn pic" ${a.ass.length?'':'disabled'} onclick="formPresenze('${t.id}')">Presenze</button>
@@ -3073,8 +3074,8 @@ function renderGC(){
       ${t.annullato?'':`<button type="button" class="gc-apri" aria-expanded="${S.gcAperti.has(t.id)}" onclick="apriListaGC('${t.id}')">${S.gcAperti.has(t.id)?'Nascondi':'Mostra'} candidati e squadra <span class="note">(${new Set([...k.map(x=>x.collaboratore_id),...ass.map(a=>a.collaboratore_id)]).size})</span><span class="sp"></span><span class="fr">▾</span></button>
       ${S.gcAperti.has(t.id)?elencoPersone(t):''}
       <div class="gca" style="margin-top:8px">${t.pubblicato
-        ? `<button type="button" class="btn pic pri" ${ass.length?'':'disabled'} onclick="chiudiDialog(); formAvvisi(['${t.id}'])">Avvisa su WhatsApp</button><button type="button" class="btn pic" ${ass.length?'':'disabled'} onclick="chiudiDialog(); formGruppo('${t.id}')">Gruppo WhatsApp${t.gruppo_link?' ✓':''}</button><button type="button" class="btn pic" onclick="pubblicaGC('${t.id}',false)">Ritira la pubblicazione</button>`
-        : `<button type="button" class="btn pic pri" ${ass.length?'':'disabled'} onclick="pubblicaGC('${t.id}',true)">Pubblica squadra</button><button type="button" class="btn pic" ${ass.length?'':'disabled'} onclick="chiudiDialog(); formAvvisi(['${t.id}'])">Avvisa su WhatsApp</button>`}
+        ? `<button type="button" class="btn pic pri" ${ass.length?'':'disabled'} onclick="chiudiDialog(); formAvvisi(['${t.id}'])">Avvisa su WhatsApp</button><button type="button" class="btn pic" ${ass.length?'':'disabled'} onclick="chiudiDialog(); formGruppo('${t.id}')">Gruppo WhatsApp${t.gruppo_link?' ✓':''}</button>${tastoGruppoChat(t, true)}<button type="button" class="btn pic" onclick="pubblicaGC('${t.id}',false)">Ritira la pubblicazione</button>`
+        : `<button type="button" class="btn pic pri" ${ass.length?'':'disabled'} onclick="pubblicaGC('${t.id}',true)">Pubblica squadra</button><button type="button" class="btn pic" ${ass.length?'':'disabled'} onclick="chiudiDialog(); formAvvisi(['${t.id}'])">Avvisa su WhatsApp</button>${tastoGruppoChat(t, true)}`}
         <button type="button" class="btn pic" onclick="chiudiDialog(); formAssegna('${t.id}')">Tutti i collaboratori</button></div>`}
       ${rigaPostTurno(t, d)}
       <div class="gca" style="margin-top:6px"><button type="button" class="btn pic" onclick="chiudiDialog(); formTurno('${t.id}')">Modifica data e orari</button></div>
@@ -3482,9 +3483,18 @@ function testoInfoEvento(e, turni){
     +'\nPer qualsiasi cosa scrivete qui.';
   return t.length>2000 ? t.slice(0,1995)+'…' : t;
 }
+// lo stesso tasto anche sul turno (finestra del giorno in Candidature e dettaglio del turno): apre il gruppo dell'evento del turno
+function tastoGruppoChat(t, chiudi){
+  if(!t.evento_id) return '';
+  return `<button type="button" class="btn pic" onclick="${chiudi?'chiudiDialog(); ':''}gruppoEvento('${t.evento_id}')" title="Gruppo nella scheda Messaggi con chi è in squadra nell'evento e gli organizzatori, con indirizzo, orari e postazioni">Gruppo chat</button>`;
+}
+// gli organizzatori sono sempre nei gruppi (così li vedono anche dal calendario e i ragazzi sanno chi c'è)
+const organizzatoriAttivi = () => S.collab.filter(c=>c.organizzatore && c.attivo).sort((a,b)=>a.nome.localeCompare(b.nome));
 // turni dell'evento da oggi in poi (anche dei mesi non visualizzati) e chi c'è in squadra
 async function datiGruppoEvento(id){
-  const e=(S.eventi||[]).find(x=>x.id===id); if(!e) return null;
+  let e=(S.eventi||[]).find(x=>x.id===id);
+  if(!e){ const r=await sb.from('tp_eventi').select('*').eq('id',id).maybeSingle(); if(errore(r.error)) return null; e=r.data; }
+  if(!e){ toast('Evento non trovato.',true); return null; }
   const t=await sb.from('tp_turni').select('*').eq('evento_id',id).eq('annullato',false).gte('data',oggi()).order('data').order('ora_inizio');
   if(errore(t.error)) return null;
   const ass=[];
@@ -3492,8 +3502,9 @@ async function datiGruppoEvento(id){
     const a=await sb.from('tp_assegnazioni').select('collaboratore_id,turno_id').in('turno_id', t.data.slice(i,i+100).map(x=>x.id));
     if(errore(a.error)) return null; ass.push(...a.data);
   }
-  const persone=[...new Set(ass.map(a=>a.collaboratore_id))].map(collabById).filter(c=>c && c.attivo).sort((a,b)=>a.nome.localeCompare(b.nome));
-  return { e, turni:t.data, persone };
+  const squadra=[...new Set(ass.map(a=>a.collaboratore_id))].map(collabById).filter(c=>c && c.attivo && !c.organizzatore).sort((a,b)=>a.nome.localeCompare(b.nome));
+  const org=organizzatoriAttivi();
+  return { e, turni:t.data, squadra, org, persone:[...squadra, ...org] };
 }
 const nomiChat = l => l.map(c=>esc(c.nome)).join(', ');
 async function gruppoEvento(id){
@@ -3507,8 +3518,9 @@ async function gruppoEvento(id){
   const campoInfo=`<textarea name="info" rows="12" maxlength="2000" style="width:100%;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;font-size:.9rem">${esc(info)}</textarea>`;
   if(!g){
     apriDialog('Gruppo chat · '+nome, `
-      <p class="note" style="margin:0 0 8px">Nella scheda <b>Messaggi</b> si crea il gruppo «${esc(nome)}» con chi è in squadra nei turni da oggi in poi, e questo primo messaggio. Chi ha le notifiche attive riceve l'avviso.</p>
-      <p style="margin:0 0 10px"><b>${d.persone.length} ${d.persone.length===1?'persona':'persone'}</b>${d.persone.length?': '+nomiChat(d.persone):' — nessuno in squadra per ora: potrai aggiungerli dopo ripremendo «Gruppo chat».'}</p>
+      <p class="note" style="margin:0 0 8px">Nella scheda <b>Messaggi</b> si crea il gruppo «${esc(nome)}» con chi è in squadra nei turni da oggi in poi e gli organizzatori, e questo primo messaggio. Chi ha le notifiche attive riceve l'avviso.</p>
+      <p style="margin:0 0 4px"><b>In squadra (${d.squadra.length})</b>: ${d.squadra.length?nomiChat(d.squadra):'nessuno per ora — potrai aggiungerli dopo ripremendo «Gruppo chat».'}</p>
+      <p style="margin:0 0 10px"><b>Organizzatori (${d.org.length})</b>: ${nomiChat(d.org)}</p>
       <p class="note" style="margin:0 0 4px">Primo messaggio (puoi correggerlo):</p>${campoInfo}
       <label class="spunta"><input type="checkbox" name="solo_org"> Solo avvisi: scrivono solo gli organizzatori, i ragazzi leggono</label>`,
     async f=>{
@@ -3521,7 +3533,7 @@ async function gruppoEvento(id){
       if(d.persone.length){ const m=await sb.from('tp_chat_membri').insert(d.persone.map(c=>({ gruppo_id:gid, collaboratore_id:c.id }))); if(errore(m.error)) return false; }
       const testo=f.info.value.trim();
       if(testo){ const k=await sb.from('tp_chat_messaggi').insert({ gruppo_id:gid, testo }); if(errore(k.error)) return false; }
-      toast(scollegato ? 'Gruppo creato. Per ritrovarlo dall\'evento va incollato sql-chat-eventi.sql su Supabase.' : 'Gruppo creato con '+d.persone.length+' '+(d.persone.length===1?'persona':'persone')+'.', scollegato);
+      toast(scollegato ? 'Gruppo creato. Per ritrovarlo dall\'evento va incollato sql-chat-eventi.sql su Supabase.' : 'Gruppo creato: '+d.squadra.length+' in squadra + '+d.org.length+' organizzatori.', scollegato);
       setTimeout(()=>apriChatDaAvviso(gid), 0);
     }, 'Crea gruppo');
     return;
@@ -3551,14 +3563,14 @@ function formChatMembri(gid, nuovo){
   const g=S.chat.gruppi.find(x=>x.id===gid); const dentro=new Set(S.chat.membri.filter(m=>m.gruppo_id===gid).map(m=>m.collaboratore_id));
   const att=S.collab.filter(c=>c.attivo).sort((a,b)=>a.nome.localeCompare(b.nome));
   apriDialog('Persone nel gruppo «'+g.nome+'»', `
-    <p class="note" style="margin:0 0 8px">${nuovo?'Gruppo creato. ':''}Spunta chi deve vedere il gruppo nel calendario. Gli organizzatori vedono sempre tutti i gruppi da qui.</p>
+    <p class="note" style="margin:0 0 8px">${nuovo?'Gruppo creato: gli organizzatori sono già spuntati. ':''}Spunta chi deve vedere il gruppo nel calendario. Dal pannello gli organizzatori vedono comunque tutti i gruppi.</p>
     <input id="cercaMembri" placeholder="Cerca un nome…" style="width:100%;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit" oninput="filtraMembri(this.value)">
     <div class="azioni" style="margin:8px 0 0;flex-wrap:wrap">
       <button type="button" class="btn pic" onclick="spuntaMembri('tutti')">Tutti</button>
       <button type="button" class="btn pic" onclick="spuntaMembri('F')">Chi fa foto</button>
       <button type="button" class="btn pic" onclick="spuntaMembri('S')">Chi fa stampa</button>
       <button type="button" class="btn pic" onclick="spuntaMembri('nessuno')">Nessuno</button></div>
-    <div class="membri-lista">${att.map(c=>`<label data-nome="${esc(c.nome.toLowerCase())}" data-ruolo="${c.ruolo}"><input type="checkbox" name="m" value="${c.id}" ${dentro.has(c.id)?'checked':''}> ${esc(c.nome)} <span class="tag">${RUOLI[c.ruolo]||''}</span>${statoAccesso(c)}</label>`).join('')}</div>
+    <div class="membri-lista">${att.map(c=>`<label data-nome="${esc(c.nome.toLowerCase())}" data-ruolo="${c.ruolo}"><input type="checkbox" name="m" value="${c.id}" ${dentro.has(c.id)||(nuovo&&c.organizzatore)?'checked':''}> ${esc(c.nome)} <span class="tag">${RUOLI[c.ruolo]||''}</span>${statoAccesso(c)}</label>`).join('')}</div>
     <p class="note" id="contaMembri"></p>`,
   async f=>{
     const scelti=new Set([...f.querySelectorAll('input[name=m]:checked')].map(x=>x.value));

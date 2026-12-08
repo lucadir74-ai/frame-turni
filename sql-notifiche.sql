@@ -151,7 +151,9 @@ begin
              where p.collaboratore_id is distinct from m.autore_id
                and ((p.tipo = 'org' and c.organizzatore)
                  or (p.tipo = 'cal' and s.id is not null and not s.annullata
-                     and exists (select 1 from tp_chat_membri mm where mm.gruppo_id = m.gruppo_id and mm.collaboratore_id = p.collaboratore_id)))
+                     and exists (select 1 from tp_chat_membri mm where mm.gruppo_id = m.gruppo_id and mm.collaboratore_id = p.collaboratore_id)
+                     -- un organizzatore che ha le notifiche del pannello le riceve già tutte da lì: niente doppioni dal calendario
+                     and not (c.organizzatore and exists (select 1 from tp_push o where o.collaboratore_id = p.collaboratore_id and o.tipo = 'org'))))
              order by p.endpoint, (p.tipo = 'org') desc) x), '[]'::json));
 end $$;
 
