@@ -14,6 +14,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
+<script src="notifiche.js"></script>
 <style>
 :root{
   --tile:#F4F4F5; --card:#fff; --ink:#111111; --muted:#6B6C70; --line:#E1E1E4;
@@ -634,8 +635,15 @@ async function dopoLogin(user){
   }
   S.collab = data;
   const v=leggiVista();
+  // dall'avviso sul telefono/computer (index.html?chat=ID): si apre direttamente quella chat
+  const daAvviso=new URLSearchParams(location.search).get('chat');
+  const conAvviso=/^[0-9a-f-]{36}$/i.test(daAvviso||'');
+  if(conAvviso){ S.tab='messaggi'; history.replaceState(null,'',location.pathname+location.hash); }
   await caricaTutto();
-  if(v) requestAnimationFrame(()=>{ const g=document.querySelector('.griglia'); if(g) g.scrollLeft=v.sx||0; window.scrollTo(0,v.y||0); });
+  if(conAvviso) apriChatDaAvviso(daAvviso);
+  else if(v) requestAnimationFrame(()=>{ const g=document.querySelector('.griglia'); if(g) g.scrollLeft=v.sx||0; window.scrollTo(0,v.y||0); });
+  Notifiche.riallinea(salvaPushOrg);
+  Notifiche.ascolta(apriChatDaAvviso);
 }
 // ricaricando la pagina si resta dove si era: scheda, mese, sedi, vista e filtri della tabella, scorrimento
 // (sessionStorage: vale solo per questa finestra; riaprendo l'app da capo si parte da Eventi e dal mese corrente)
@@ -3206,13 +3214,16 @@ async function caricaAccessi(){
   const limite=Date.now()-14*864e5;
   for(const x of a.data){ if(x.annullato || x.usi>=3 || new Date(x.creato).getTime()<limite) continue;
     (per[x.collaboratore_id]=per[x.collaboratore_id]||{tel:0,visto:null,link:null}).link=x; }
+  // notifiche attive sul telefono (sql-notifiche.sql): senza lo script non si mostra niente
+  const pu = await sb.from('tp_push').select('collaboratore_id,tipo').eq('tipo','cal');
+  if(!pu.error) for(const x of pu.data){ (per[x.collaboratore_id]=per[x.collaboratore_id]||{tel:0,visto:null,link:null}).notif=true; }
   S.accessi=per;
   S.accessoVecchio = !(i.data||[]).some(x=>x.chiave==='accesso_vecchio' && x.valore==='no');
 }
 function statoAccesso(c){
   if(!S.accessi || !c.attivo) return '';
   const p=S.accessi[c.id];
-  if(p && p.tel) return `<span class="tag" title="Telefoni collegati: ${p.tel} · ultimo accesso ${new Date(p.visto).toLocaleDateString('it-IT',{day:'2-digit',month:'2-digit'})}">📱 collegato</span>`;
+  if(p && p.tel) return `<span class="tag" title="Telefoni collegati: ${p.tel} · ultimo accesso ${new Date(p.visto).toLocaleDateString('it-IT',{day:'2-digit',month:'2-digit'})}${p.notif?' · notifiche dei messaggi attive':''}">📱 collegato${p.notif?' · 🔔':''}</span>`;
   if(p && p.link) return '<span class="tag" title="Link personale creato, non ancora aperto">link creato</span>';
   return '<span class="tag" style="opacity:.6">non collegato</span>';
 }
@@ -3313,6 +3324,9 @@ async function caricaChat(){
     sb.from('tp_chat_messaggi').select('gruppo_id,creato,autore_id,cancellato').order('creato',{ascending:false}).limit(2000)]);
   if(g.error || m.error || k.error){ S.chat.manca=true; return false; }
   S.chat.manca=false; S.chat.gruppi=g.data; S.chat.membri=m.data;
+  // chi ha le notifiche attive (sql-notifiche.sql); senza lo script resta null e non si mostra niente
+  const p = await sb.from('tp_push').select('collaboratore_id,tipo');
+  S.chat.push = p.error ? null : new Set(p.data.filter(x=>x.tipo==='cal').map(x=>x.collaboratore_id));
   // per ogni gruppo: ora dell'ultimo messaggio e quanti arrivati dopo l'ultima volta che l'ho aperto (da questo computer)
   const u={}; for(const x of k.data){ const r=(u[x.gruppo_id]=u[x.gruppo_id]||{ultimo:x.creato,nuovi:0});
     if(!x.cancellato && x.autore_id!==S.me.id && x.creato>lettoChat(x.gruppo_id)) r.nuovi++; }
@@ -3327,7 +3341,7 @@ async function vistaMessaggi(){
   S.chat.caricato=true; await caricaChat(); if(S.tab!=='messaggi' || S.chat.aperto) return;
   if(S.chat.manca){ m.innerHTML='<div class="vuoto">La chat non è ancora attiva: va incollato <b>sql-chat.sql</b> nel SQL editor di Supabase.</div>'; return; }
   const ord=[...S.chat.gruppi].sort((a,b)=>(a.archiviato-b.archiviato) || String(S.chat.ultimi[b.id]?.ultimo||b.creato).localeCompare(String(S.chat.ultimi[a.id]?.ultimo||a.creato)));
-  let h='<div class="barra"><span class="note" style="margin-right:auto">Gruppi di messaggi con i collaboratori: li leggono nel calendario, scheda <b>Messaggi</b>. Solo testo e link.</span><button class="btn pri" onclick="formChatGruppo()">Nuovo gruppo</button></div>';
+  let h='<div id="notifOrg"></div><div class="barra"><span class="note" style="margin-right:auto">Gruppi di messaggi con i collaboratori: li leggono nel calendario, scheda <b>Messaggi</b>. Solo testo e link.</span><button class="btn pri" onclick="formChatGruppo()">Nuovo gruppo</button></div>';
   if(!ord.length) h+='<div class="vuoto">Nessun gruppo. Creane uno: per esempio "Christmas World" con chi lavora lì, oppure "Avvisi piscine" per orari e indirizzi.</div>';
   h+='<div class="lista">'+ord.map(g=>{ const u=S.chat.ultimi[g.id], n=membriChat(g.id).length;
     return `<div class="riga ${g.archiviato?'off':''}" style="cursor:pointer" onclick="apriChatGruppo('${g.id}')">
@@ -3336,8 +3350,20 @@ async function vistaMessaggi(){
       <span class="info">${n} ${n===1?'persona':'persone'}${u?' · ultimo messaggio '+oraChatOrg(u.ultimo):' · nessun messaggio'}</span>
       <button class="btn pic">Apri</button></div>`; }).join('')+'</div>';
   m.innerHTML=h;
+  if(S.chat.push) Notifiche.riquadro(document.getElementById('notifOrg'), { salva:salvaPushOrg, togli:togliPushOrg, dove:'dispositivo', app:'il pannello', avviso:toast });
 }
-async function apriChatGruppo(id){ S.chat.aperto=id; S.chat.msg=[]; S.chat.firma=''; await caricaMessaggiGruppo(); vistaChatGruppo(); avviaGiroChatOrg(); }
+// ---------- NOTIFICHE (sql-notifiche.sql + notifiche.js): gli organizzatori ricevono gli avvisi di TUTTI i gruppi ----------
+const salvaPushOrg = (endpoint, p256dh, auth) => sb.rpc('tp_org_push_salva', { p_endpoint:endpoint, p_p256dh:p256dh, p_auth:auth });
+const togliPushOrg = endpoint => sb.rpc('tp_org_push_togli', { p_endpoint:endpoint });
+// avviso toccato: porta alla scheda Messaggi e apre quel gruppo
+async function apriChatDaAvviso(id){
+  if(document.querySelector('dialog[open]')) chiudiDialog();
+  S.tab='messaggi'; S.chat.aperto=null; clearInterval(S.chat.giro);
+  disegna();
+  await caricaChat();
+  if(S.tab==='messaggi' && S.chat.gruppi.some(g=>g.id===id)) apriChatGruppo(id);
+}
+async function apriChatGruppo(id){ Notifiche.pulisci(id); S.chat.aperto=id; S.chat.msg=[]; S.chat.firma=''; await caricaMessaggiGruppo(); vistaChatGruppo(); avviaGiroChatOrg(); }
 function chiudiChatGruppo(){ S.chat.aperto=null; clearInterval(S.chat.giro); vistaMessaggi(); }
 async function caricaMessaggiGruppo(){
   const id=S.chat.aperto; if(!id) return false;
@@ -3355,7 +3381,7 @@ function vistaChatGruppo(){
   const membri=membriChat(g.id);
   m.innerHTML=`<div class="barra"><button class="btn pic" onclick="chiudiChatGruppo()">‹ Gruppi</button>
       <b style="font:700 1.15rem var(--fc);margin-right:auto">${esc(g.nome)}${g.solo_org?' <span class="tag">solo avvisi</span>':''}${g.archiviato?' <span class="tag">archiviato</span>':''}</b>
-      <button class="btn pic" onclick="formChatMembri('${g.id}')">Persone (${membri.length})</button>
+      <button class="btn pic" onclick="formChatMembri('${g.id}')" ${S.chat.push?`title="Con le notifiche attive sul telefono: ${membri.filter(c=>S.chat.push.has(c.id)).length} su ${membri.length}"`:''}>Persone (${membri.length}${S.chat.push?' · 🔔 '+membri.filter(c=>S.chat.push.has(c.id)).length:''})</button>
       <button class="btn pic" onclick="avvisaGruppoWa('${g.id}')" title="Manda su WhatsApp un avviso che c'è un messaggio nuovo">Avvisa su WhatsApp</button>
       <button class="btn pic" onclick="formChatGruppo('${g.id}')">Impostazioni</button></div>
     ${g.descrizione?`<p class="note" style="margin:-6px 0 10px">${testoChatOrg(g.descrizione)}</p>`:''}

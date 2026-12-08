@@ -13,6 +13,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
+<script src="notifiche.js"></script>
 <style>
 :root{--tile:#F4F4F5;--card:#fff;--ink:#111111;--muted:#6B6C70;--line:#E1E1E4;--water:#EB0089;--nero:#000000;--grigio:#818286;--water-soft:#FDE6F2;--red:#C8333A;--yellow:#EB0089;--ok:#2E7D4F;
   --f:'Jost',system-ui,-apple-system,'Segoe UI',sans-serif;--fc:'Jost',system-ui,sans-serif;
@@ -194,7 +195,9 @@ let sb=null; const S={ tutti:[], turni:[], io:null, vista:'cal', mese:null, gior
 // il link può aprire direttamente una scheda (calendario.html?vista=miei oppure ?vista=squadre);
 // il vecchio ?solo=piscine / ?solo=christmas non serve più e viene ignorato
 function leggiVista(){
-  try{ const q=new URLSearchParams(location.search); if(q.get('vista')==='miei') S.vista='miei'; if(q.get('vista')==='squadre') S.vista='squadre'; if(q.get('vista')==='messaggi') S.vista='messaggi'; }catch(e){}
+  try{ const q=new URLSearchParams(location.search); if(q.get('vista')==='miei') S.vista='miei'; if(q.get('vista')==='squadre') S.vista='squadre'; if(q.get('vista')==='messaggi') S.vista='messaggi';
+    // dall'avviso sul telefono: apre direttamente quella chat (…&chat=ID)
+    if(/^[0-9a-f-]{36}$/i.test(q.get('chat')||'')){ S.vista='messaggi'; S.chatApri=q.get('chat'); history.replaceState(null,'',location.pathname+location.hash); } }catch(e){}
 }
 // Calendario e "I miei turni" hanno solo due tasti, per tutti gli eventi insieme (niente "Tutto" né un tasto per evento):
 //  · Turni = solo le caselle dove sono in squadra;
@@ -294,6 +297,31 @@ async function avvio(){
   S.io = r.io;
   if(!S.io){ scriviIo(null); scriviSess(null); S.sess=null; return formIscrizione(); }
   disegna();
+  if(S.sess){
+    Notifiche.riallinea(salvaPush);
+    Notifiche.ascolta(apriDaAvviso);
+    if(S.chatApri && S.chatOk) apriChat(S.chatApri);
+    S.chatApri=null;
+  }
+}
+// ---------- NOTIFICHE (sql-notifiche.sql + notifiche.js) ----------
+const salvaPush = async (endpoint, p256dh, auth) => {
+  const r = await sb.rpc('tp_s_push_salva', { p_sessione:S.sess, p_endpoint:endpoint, p_p256dh:p256dh, p_auth:auth });
+  if(manca(r.error)) return { error:{ message:'Le notifiche non sono ancora attive: riprova tra qualche giorno.' } };
+  return r;
+};
+const togliPush = endpoint => sb.rpc('tp_s_push_togli', { p_sessione:S.sess, p_endpoint:endpoint });
+// riquadro «Attiva le notifiche» (solo se nel database le notifiche ci sono già)
+async function riquadroNotifiche(id){
+  if(!S.sess) return;
+  if(S.pushOk===undefined){ const r=await sb.rpc('tp_s_push_togli', { p_sessione:S.sess, p_endpoint:'-' }); S.pushOk=!manca(r.error); }
+  if(S.pushOk) Notifiche.riquadro(document.getElementById(id), { salva:salvaPush, togli:togliPush, dove:'telefono', app:'il calendario', avviso:toast });
+}
+// avviso toccato con il calendario già aperto
+function apriDaAvviso(id){
+  if(!S.chatOk) return;
+  if(S.vista!=='messaggi'){ S.vista='messaggi'; disegna(); }
+  apriChat(id);
 }
 // Legge i turni per il collaboratore indicato. Il database risponde solo a chi è iscritto e non manda gli id degli altri:
 // ogni nome arriva con io=true/false. (Finché nel database c'è la funzione vecchia, senza parametro, si usa quella.)
@@ -443,7 +471,7 @@ async function vistaProfilo(){
   const a=(v,l)=>`<label><input type="radio" name="auto" value="${v}" ${(p.auto?'1':'0')===v?'checked':''} required>${l}</label>`;
   // con il codice di sessione il telefono è collegato con l'accesso personale (lo stesso "📱 collegato" che vedono gli organizzatori)
   const collegato = S.sess ? `<p class="intro" style="border:1px solid #9bd3a8;border-radius:10px;padding:10px 12px;background:#eefaf1;color:#1d5e2c;margin:0 0 14px">📱 <b>Questo telefono è collegato</b> con il tuo accesso personale. Se lo cambi o lo perdi, chiedi agli organizzatori un link nuovo.</p>` : '';
-  m.innerHTML=`${collegato}<form class="iscr" onsubmit="salvaProfilo(event)">
+  m.innerHTML=`${collegato}${S.chatOk?'<div id="notifP"></div>':''}<form class="iscr" onsubmit="salvaProfilo(event)">
     <div class="campo"><span>Nome</span><div class="fisso">${esc(p.nome)}</div><small class="note48" style="margin:0">Se è scritto male, chiedi a Betty di correggerlo.</small></div>
     <label class="campo"><span>Telefono</span><input name="telefono" type="tel" autocomplete="tel" required value="${esc(p.telefono)}"></label>
     <label class="campo"><span>Email</span><input name="email" type="email" autocomplete="email" required maxlength="120" value="${esc(p.email)}"></label>
@@ -452,6 +480,7 @@ async function vistaProfilo(){
     <p class="privacy">Telefono ed email li vedono solo gli organizzatori di Frame About You. Se cambi “cosa fai”, vale per i prossimi turni: le squadre già fatte restano come sono.</p>
     <button class="btnpri" type="submit">Salva</button>
   </form>`;
+  if(S.chatOk) riquadroNotifiche('notifP');
 }
 async function salvaProfilo(ev){
   ev.preventDefault(); const f=ev.target, b=f.querySelector('button[type=submit]');
@@ -465,7 +494,7 @@ function vai(v){ S.vista=v; if(v==='messaggi') S.chatG=null; disegna(); window.s
 
 // ---------- MESSAGGI (chat con gli organizzatori e i colleghi, sql-chat.sql) ----------
 // Solo per i telefoni collegati con l'accesso personale (S.sess). Si vedono solo i gruppi in cui ti hanno messo.
-// Niente notifiche sul telefono per ora: il numerino sulla scheda si aggiorna ogni minuto e quando si torna sulla pagina.
+// Il numerino sulla scheda si aggiorna ogni minuto e quando si torna sulla pagina; con le notifiche attive arriva anche l'avviso sul telefono.
 async function contaNonLetti(){
   if(!S.sess){ S.chatOk=false; return; }
   const r = await sb.rpc('tp_s_chat_non_letti', { p_sessione:S.sess });
@@ -487,12 +516,13 @@ async function vistaMessaggi(){
   S.chatGruppi=r.data||[];
   S.nonLetti=S.chatGruppi.reduce((n,g)=>n+(g.non_letti||0),0);
   const b=document.getElementById('nonLetti'); if(b){ b.textContent=S.nonLetti||''; b.hidden=!S.nonLetti; }
-  if(!S.chatGruppi.length){ m.innerHTML='<div class="vuoto">Non sei ancora in nessun gruppo. Quando gli organizzatori ti aggiungono a un gruppo, lo trovi qui.</div>'; return; }
-  m.innerHTML='<div class="gruppi">'+S.chatGruppi.map(g=>`<button onclick="apriChat('${g.id}')">
+  if(!S.chatGruppi.length){ m.innerHTML='<div id="notif"></div><div class="vuoto">Non sei ancora in nessun gruppo. Quando gli organizzatori ti aggiungono a un gruppo, lo trovi qui.</div>'; riquadroNotifiche('notif'); return; }
+  m.innerHTML='<div id="notif"></div><div class="gruppi">'+S.chatGruppi.map(g=>`<button onclick="apriChat('${g.id}')">
     <div class="n">${esc(g.nome)}${g.non_letti?`<span class="badge">${g.non_letti}</span>`:''}</div>
     <div class="u">${g.ultimo ? (g.ultimo.cancellato?'<i>Messaggio cancellato</i>':esc((g.ultimo.mio?'Tu':g.ultimo.autore.split(' ')[0])+': '+g.ultimo.testo))+' · '+oraChat(g.ultimo.creato) : (g.descrizione?esc(g.descrizione):'Nessun messaggio')}</div></button>`).join('')+'</div>';
+  riquadroNotifiche('notif');
 }
-async function apriChat(id){ S.chatG=id; S.chatMsg=[]; S.chatInfo=null; S.chatAltri=false; window.scrollTo(0,0); await vistaChat(true); }
+async function apriChat(id){ Notifiche.pulisci(id); S.chatG=id; S.chatMsg=[]; S.chatInfo=null; S.chatAltri=false; window.scrollTo(0,0); await vistaChat(true); }
 function chiudiChat(){ S.chatG=null; clearInterval(S.chatGiro); vistaMessaggi(); window.scrollTo(0,0); }
 async function vistaChat(carica){
   const m=document.getElementById('main'); if(!m) return;
