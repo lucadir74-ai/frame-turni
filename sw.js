@@ -11,7 +11,8 @@ self.addEventListener('push', e => {
     body: d.testo || 'Nuovo messaggio',
     tag: d.tag || 'chat',
     renotify: true,                        // più messaggi nello stesso gruppo: un avviso solo, ma suona ogni volta
-    icon: 'icona-192.png',
+    icon: 'notifica-icona.png',      // obiettivo Frame a colori, accanto al testo
+    badge: 'notifica-badge.png',     // sagoma dell'obiettivo nella barra in alto (Android la vuole bianca su trasparente)
     data: { url: d.url || 'calendario.html?vista=messaggi' }
   }));
 });
