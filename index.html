@@ -329,6 +329,9 @@ dialog::backdrop{background:rgba(18,48,58,.45)}
 .chat .msg.canc .txt{font-style:italic;color:var(--muted)}
 .chat-scrivi{display:flex;gap:8px;margin-top:10px;align-items:flex-end}
 .chat-scrivi textarea{flex:1;border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;resize:vertical;min-height:44px}
+.chat-scrivi .mic{color:var(--water);border:1.5px solid var(--water);background:var(--card);border-radius:50%;width:46px;height:46px;padding:0;display:flex;align-items:center;justify-content:center;flex:none}
+.chat-scrivi .mic:hover{background:var(--water);color:#fff}
+.mic-mini{display:inline-flex;align-items:center;gap:3px;vertical-align:-2px}
 .chat-scrivi .rec{flex:1;display:flex;align-items:center;gap:8px;font-weight:600;padding:10px 4px}
 .chat-scrivi .rec i{width:10px;height:10px;border-radius:50%;background:var(--red);animation:lampeggia 1s infinite}
 @keyframes lampeggia{50%{opacity:.25}}
@@ -3430,7 +3433,7 @@ const nomeAutoreOrg = x => x.autore_id===S.me.id ? 'Tu' : (collabById(x.autore_i
 function citazioneOrg(id){
   if(!id) return '';
   const q=S.chat.msg.find(y=>y.id===id);
-  const t = !q ? '<i>Messaggio precedente</i>' : q.cancellato ? '<i>Messaggio cancellato</i>' : q.audio_sec ? '🎤 Messaggio vocale' : esc(q.testo);
+  const t = !q ? '<i>Messaggio precedente</i>' : q.cancellato ? '<i>Messaggio cancellato</i>' : q.audio_sec ? '<span class="mic-mini">'+Vocali.icona(14)+' Messaggio vocale</span>' : esc(q.testo);
   return `<button type="button" class="cit" onclick="vaiAMsgOrg('${id}')">${q?`<b>${esc(nomeAutoreOrg(q))}</b>`:''}${t}</button>`;
 }
 function vaiAMsgOrg(id){
@@ -3442,10 +3445,10 @@ function rispondiChatOrg(id){ S.chat.risp=S.chat.msg.find(y=>y.id===id)||null; b
 function barraRispostaOrg(){
   document.getElementById('chatRisp')?.remove();
   const f=document.querySelector('.chat-scrivi'), x=S.chat.risp; if(!f || !x) return;
-  f.insertAdjacentHTML('beforebegin', `<div class="chat-risp" id="chatRisp"><div>↩ <b>${esc(nomeAutoreOrg(x))}</b>: ${x.audio_sec?'🎤 Messaggio vocale':esc(x.testo)}</div><button type="button" onclick="S.chat.risp=null;barraRispostaOrg()" title="Non rispondere">✕</button></div>`);
+  f.insertAdjacentHTML('beforebegin', `<div class="chat-risp" id="chatRisp"><div>↩ <b>${esc(nomeAutoreOrg(x))}</b>: ${x.audio_sec?'<span class="mic-mini">'+Vocali.icona(14)+' Messaggio vocale</span>':esc(x.testo)}</div><button type="button" onclick="S.chat.risp=null;barraRispostaOrg()" title="Non rispondere">✕</button></div>`);
 }
 function formScriviOrg(){
-  return `<textarea id="chatTesto" rows="2" maxlength="2000" placeholder="Scrivi un messaggio… (i link diventano cliccabili)"></textarea>${S.chat.extra&&Vocali.supportato()?'<button type="button" class="btn" onclick="iniziaVocaleOrg()" title="Messaggio vocale (massimo 2 minuti)">🎤</button>':''}<button class="btn pri">Invia</button>`;
+  return `<textarea id="chatTesto" rows="2" maxlength="2000" placeholder="Scrivi un messaggio… (i link diventano cliccabili)"></textarea>${S.chat.extra&&Vocali.supportato()?'<button type="button" class="mic" onclick="iniziaVocaleOrg()" title="Messaggio vocale (massimo 2 minuti)" aria-label="Messaggio vocale">${Vocali.icona(22)}</button>':''}<button class="btn pri">Invia</button>`;
 }
 function preparaTestoOrg(bozza){ const t=document.getElementById('chatTesto'); if(t){ t.value=bozza||''; t.onkeydown=e=>{ if(e.key==='Enter' && (e.ctrlKey||e.metaKey)) mandaChatOrg(e); }; } }
 function rifaiScriviOrg(bozza){ const f=document.querySelector('.chat-scrivi'); if(!f) return; f.innerHTML=formScriviOrg(); preparaTestoOrg(bozza); barraRispostaOrg(); }

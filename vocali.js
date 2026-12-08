@@ -102,5 +102,7 @@ const Vocali = (() => {
     catch(e){ attivo=null; if(avviso) avviso('Questo dispositivo non riesce a riprodurre il vocale.', true); }
     aggiornaBottoni();
   }
-  return { supportato, avvia, bottone, tocca, imposta, durata, MAX };
+  // icona del microfono disegnata (uguale su tutti i telefoni, prende il colore del testo intorno)
+  const icona = (px=22) => `<svg class="icona-mic" width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><rect x="8.5" y="2.5" width="7" height="12" rx="3.5" fill="currentColor" stroke="none"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3.5"/><path d="M8.5 21.5h7"/></svg>`;
+  return { supportato, avvia, bottone, tocca, imposta, durata, icona, MAX };
 })();

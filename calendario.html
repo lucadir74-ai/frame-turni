@@ -182,7 +182,9 @@ main{max-width:640px;margin:0 auto;padding:16px}
 .chatscrivi textarea{flex:1;border:1px solid var(--line);border-radius:12px;padding:10px;font:inherit;resize:none;min-height:44px;max-height:30vh;background:#fff}
 .chatscrivi button{background:var(--water);color:#fff;border:0;border-radius:12px;padding:12px 16px;font-weight:600}
 .chatscrivi button:disabled{opacity:.5}
-.chatscrivi .mic{background:var(--card);color:var(--ink);border:1px solid var(--line);padding:11px 13px}
+.chatscrivi .mic{background:var(--card);color:var(--water);border:1.5px solid var(--water);border-radius:50%;width:46px;height:46px;padding:0;display:flex;align-items:center;justify-content:center;flex:none}
+.chatscrivi .mic:active{background:var(--water);color:#fff}
+.mic-mini{display:inline-flex;align-items:center;gap:3px;vertical-align:-2px}
 .chatscrivi .rec{flex:1;display:flex;align-items:center;gap:8px;font-weight:600;padding:10px 4px}
 .chatscrivi .rec i{width:10px;height:10px;border-radius:50%;background:var(--red);animation:lampeggia 1s infinite}
 .chatscrivi .annulla{background:var(--card);color:var(--ink);border:1px solid var(--line)}
@@ -570,7 +572,7 @@ async function controllaExtra(){
 Vocali.imposta(async id=>{ const r=await rpcIo('chat_audio', { p_messaggio:id }); if(r.error) throw new Error(r.error.message); return r.data; }, toast);
 function citazione(q){
   if(!q) return '';
-  const t = q.cancellato ? '<i>Messaggio cancellato</i>' : q.audio ? '🎤 Messaggio vocale' : esc(q.testo);
+  const t = q.cancellato ? '<i>Messaggio cancellato</i>' : q.audio ? '<span class="mic-mini">'+Vocali.icona(14)+' Messaggio vocale</span>' : esc(q.testo);
   return `<button type="button" class="cit" onclick="vaiAMsg('${q.id}')"><b>${esc(q.autore)}</b>${t}</button>`;
 }
 function vaiAMsg(id){
@@ -587,7 +589,7 @@ function barraRisposta(){
   const f=document.querySelector('.chatscrivi'); if(!f) return;
   document.getElementById('chatRisp')?.remove();
   const x=S.chatRisp; if(!x) return;
-  f.insertAdjacentHTML('beforebegin', `<div class="chatrisp" id="chatRisp"><div>↩ <b>${esc(x.mio?'Tu':x.autore)}</b>: ${x.audio_sec?'🎤 Messaggio vocale':esc(x.testo)}</div><button type="button" onclick="S.chatRisp=null;barraRisposta()" aria-label="Non rispondere">✕</button></div>`);
+  f.insertAdjacentHTML('beforebegin', `<div class="chatrisp" id="chatRisp"><div>↩ <b>${esc(x.mio?'Tu':x.autore)}</b>: ${x.audio_sec?'<span class="mic-mini">'+Vocali.icona(14)+' Messaggio vocale</span>':esc(x.testo)}</div><button type="button" onclick="S.chatRisp=null;barraRisposta()" aria-label="Non rispondere">✕</button></div>`);
 }
 function rigaChat(x){
   const puoi = S.chatExtra && S.chatInfo && S.chatInfo.puoi_scrivere && !x.cancellato;
@@ -620,7 +622,7 @@ async function fineVocale(manda){
   window.scrollTo(0, document.body.scrollHeight);
 }
 function formScrivi(){
-  return `<textarea id="chatTesto" rows="1" maxlength="2000" placeholder="Scrivi un messaggio"></textarea>${S.chatExtra&&Vocali.supportato()?'<button type="button" class="mic" onclick="iniziaVocale()" aria-label="Messaggio vocale">🎤</button>':''}<button>Invia</button>`;
+  return `<textarea id="chatTesto" rows="1" maxlength="2000" placeholder="Scrivi un messaggio"></textarea>${S.chatExtra&&Vocali.supportato()?'<button type="button" class="mic" onclick="iniziaVocale()" aria-label="Messaggio vocale">${Vocali.icona(22)}</button>':''}<button>Invia</button>`;
 }
 function preparaTesto(bozza){
   const t=document.getElementById('chatTesto'); if(!t) return;
