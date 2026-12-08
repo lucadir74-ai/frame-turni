@@ -3033,7 +3033,7 @@ function elencoPersone(t){
         ? ' · '+(a.risposta==='si' ? '<span class="ok">👁 visualizzato</span>' : '⏳ non ancora visualizzato')+(a.avvisato_il?' · ✉ avvisato':'') : '';
       const sq = a ? `<div class="note">In squadra come <b>${a.ruolo==='F'?'foto':'stampa'}</b>${cand?'':' (non candidato)'}${risp}</div>` : '';
       const bott = a
-        ? `<button type="button" class="btn pic del" onclick="togliSquadraGC('${a.id}')">Togli dalla squadra</button>`
+        ? `<button type="button" class="btn pic" onclick="cambiaRuoloGC('${a.id}')" title="Cambia il ruolo in squadra">Passa a ${a.ruolo==='F'?'stampa':'foto'}</button><button type="button" class="btn pic del" onclick="togliSquadraGC('${a.id}')">Togli dalla squadra</button>`
         : (c.ruolo!=='S'?`<button type="button" class="btn pic" onclick="assegnaGC('${t.id}','${c.id}','F')">Foto</button>`:'')
           + (c.ruolo!=='F'?`<button type="button" class="btn pic" onclick="assegnaGC('${t.id}','${c.id}','S')">Stampa</button>`:'')
           + (virt ? '' : `<button type="button" class="btn pic del" onclick="ritiraCandGC('${c.id}','${t.id}')">Togli candidatura</button>`);
@@ -3100,6 +3100,15 @@ async function dopoGC(){
 async function aggiornaDopo(){ if(document.getElementById('gc')) return dopoGC(); await ricarica(); }
 async function assegnaGC(tid,cid,ruolo){
   if(errore((await sb.from('tp_assegnazioni').insert({turno_id:tid, collaboratore_id:cid, ruolo})).error)) return;
+  await aggiornaDopo();
+}
+// cambia foto ⇄ stampa per chi è già in squadra, senza toglierlo e rimetterlo
+async function cambiaRuoloGC(aid){
+  const a=S.ass.find(x=>x.id===aid); if(!a) return; const c=collabById(a.collaboratore_id)||{nome:'Questa persona'};
+  const nuovo=a.ruolo==='F'?'S':'F', parola=nuovo==='F'?'foto':'stampa';
+  if(c.ruolo && c.ruolo!=='FS' && c.ruolo!==nuovo && !confirm(c.nome+' nel profilo è '+(RUOLI[c.ruolo]||c.ruolo).toLowerCase()+'. Metterlo comunque in squadra come '+parola+'?')) return;
+  if(errore((await sb.from('tp_assegnazioni').update({ruolo:nuovo}).eq('id',aid)).error)) return;
+  toast(c.nome+': ora in squadra come '+parola+'.');
   await aggiornaDopo();
 }
 async function togliSquadraGC(aid){
