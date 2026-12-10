@@ -2214,13 +2214,16 @@ async function caricaIncassiRep(){
   const t=await q; if(errore(t.error)) return;
   // "Solo piscine" = turni delle sedi con il nome nascosto ai ragazzi (tutte le piscine, di qualsiasi evento)
   const turni=t.data.filter(x=>!x.annullato && (R.ev!=='piscine' || !sedeVisibile(piscinaById(x.piscina_id)))), ids=turni.map(x=>x.id);
-  let ass=[], inc=[], spe=[], comp=[], sta=[];
+  let ass=[], inc=[], spe=[], comp=[], sta=[], fay=[];
   if(ids.length){
-    const [a,i,sp,st]=await Promise.all([
+    const [a,i,sp,st,fy]=await Promise.all([
       sb.from('tp_assegnazioni').select('*').in('turno_id',ids),
       sb.from('tp_incassi').select('*').in('turno_id',ids),
       sb.from('tp_spese').select('*').in('turno_id',ids),
-      sb.from('tp_stampe').select('*').in('turno_id',ids)]);
+      sb.from('tp_stampe').select('*').in('turno_id',ids),
+      sb.from('tp_fay').select('*').in('turno_id',ids)]);
+    // numeri di Fay Live letti dal QR (sql-incassi-fay.sql): senza la tabella il report funziona come prima
+    R.fayOk=!fy.error; fay=fy.error?[]:fy.data;
     if(errore(a.error)||errore(i.error)||errore(sp.error)) return;
     ass=a.data; inc=i.data; spe=sp.data;
     // stampe per postazione (sql-incassi-stampe.sql): se la tabella non c'è ancora, il report funziona come prima
@@ -2229,7 +2232,7 @@ async function caricaIncassiRep(){
     R.cambiOk = R.stampeOk && !(await sb.from('tp_stampe').select('stampe_rotolo,cambi_ore').limit(1)).error;
     if(ass.length){ const k=await sb.from('tp_compensi').select('*').in('assegnazione_id',ass.map(x=>x.id)); if(errore(k.error)) return; comp=k.data; }
   }
-  R.dati={turni,ass,inc,spe,comp,sta}; disegnaIncassiRep();
+  R.dati={turni,ass,inc,spe,comp,sta,fay}; disegnaIncassiRep();
 }
 // caselle stampe di un turno: postazioni dell'evento (per nome) + righe salvate di postazioni tolte dopo; se nessuna, una "Stampante".
 // Stessa regola della funzione tp_inc_stampe_lista nel database.
@@ -2253,6 +2256,43 @@ function totStpTurno(r){ const l=stampeTurno(r).filter(haStampe).map(totStp); re
 function testoStampe(x){ const t=totStp(x);
   return 'iniziali '+(x.iniziali??'—')+' · finali '+(x.finali??'—')+' · cambi carta '+(x.cambi_carta??0)+(x.cambi_carta?' (×'+(x.stampe_rotolo||180)+')':'')
     +(t!=null?' = <b>'+t.toLocaleString('it-IT')+' stampe</b>':''); }
+// ---- Fay Live (QR del Report giornata letto dallo stampatore) e confronto ----
+function fayTurno(r){ return (S.irep.dati.fay||[]).find(x=>x.turno_id===r.t.id)||null; }
+// lo stesso QR letto su più turni (es. mattina e pomeriggio): i numeri di Fay Live sono di tutta la giornata
+function fayCondiviso(r){ const f=fayTurno(r); return f ? (S.irep.dati.fay||[]).filter(x=>x.turno_id!==f.turno_id && x.testo===f.testo).length : 0; }
+// numeri del confronto; null dove manca qualcosa
+function confrontoFay(r){
+  const f=fayTurno(r); if(!f) return null;
+  const stp=S.irep.stampeOk ? totStpTurno(r) : null;
+  const venduteStampe=Math.max(0,(f.vendute||0)-(f.file||0));
+  const prezzo=f.prezzo!=null ? Number(f.prezzo) : null;
+  const atteso=prezzo!=null ? Math.round(venduteStampe*prezzo*100)/100 : null;
+  const dichiarato=r.inviato ? Math.round((r.cash+r.pos)*100)/100 : null;
+  return { f, stp, diffStampe: stp!=null ? stp-f.stampe : null, venduteStampe, prezzo, atteso, dichiarato,
+    diffIncasso: atteso!=null && dichiarato!=null ? Math.round((dichiarato-atteso)*100)/100 : null };
+}
+const segno=n=>(n>0?'+':'')+n.toLocaleString('it-IT');
+function coloreDiff(n){ return n===0 ? 'var(--ok,#1F8F4E)' : 'var(--danger,#C8333A)'; }
+function htmlConfrontoFay(r){
+  const c=confrontoFay(r); if(!c) return '';
+  const f=c.f, cond=fayCondiviso(r);
+  let h=`<div class="note" style="color:var(--ink)"><b>Fay Live:</b> stampe ${f.stampe} · omaggi ${f.omaggi} · scarti ${f.scarti} · file ${f.file} · vendute ${f.vendute}${f.data_fay && f.data_fay!==r.t.data?` <span style="color:var(--danger,#C8333A)">⚠ QR della giornata ${esc(f.data_fay.split('-').reverse().join('/'))}</span>`:''}${cond?` <span style="color:var(--warn,#B7791F)">⚠ stesso QR anche su ${cond} altro turno: sono i numeri di tutta la giornata</span>`:''}</div>`;
+  h+=`<div class="note" style="color:var(--ink)"><b>Confronto stampe:</b> `+(c.stp==null ? 'stampanti non complete (mancano iniziali o finali)'
+    : `stampanti ${c.stp.toLocaleString('it-IT')} · Fay Live ${f.stampe.toLocaleString('it-IT')} → <b style="color:${coloreDiff(c.diffStampe)}">${c.diffStampe===0?'uguali ✓':segno(c.diffStampe)}</b>`)
+    +` <span style="color:var(--muted)">(dentro le stampe di Fay: ${f.omaggi} omaggi e ${f.scarti} scarti)</span></div>`;
+  h+=`<div class="note" style="color:var(--ink)"><b>Confronto incasso:</b> `+(c.atteso==null ? 'prezzo non indicato nel QR'
+    : `${c.venduteStampe} stampe vendute × ${eur(c.prezzo)} = ${eur(c.atteso)} · contanti + POS ${c.dichiarato==null?'non ancora inviati':eur(c.dichiarato)+` → <b style="color:${coloreDiff(c.diffIncasso)}">${c.diffIncasso===0?'uguali ✓':(c.diffIncasso>0?'+':'')+eur(c.diffIncasso)}</b>`}`)
+    +(f.file?` <span style="color:var(--muted)">(+ ${f.file} file venduti, non nel conto)</span>`:'')+`</div>`;
+  return h;
+}
+function testoConfrontoFayPdf(r){
+  const c=confrontoFay(r); if(!c) return '';
+  const f=c.f;
+  return 'Fay Live: stampe '+f.stampe+', omaggi '+f.omaggi+', scarti '+f.scarti+', file '+f.file+', vendute '+f.vendute
+    +(c.stp!=null?'; stampanti '+c.stp+' ('+(c.diffStampe===0?'uguali':segno(c.diffStampe))+')':'')
+    +(c.atteso!=null&&c.dichiarato!=null?'; incasso atteso '+eur(c.atteso)+' ('+(c.diffIncasso===0?'uguale':(c.diffIncasso>0?'+':'')+eur(c.diffIncasso))+')':'')
+    +(fayCondiviso(r)?' – stesso QR su più turni':'');
+}
 // un record per turno con tutti i conti fatti
 function righeIncassi(){
   const {turni,ass,inc,spe,comp}=S.irep.dati, N=x=>Number(x||0);
@@ -2320,6 +2360,7 @@ function disegnaIncassiRep(){
           <div><span>💶 Uscite contanti</span><br>${eur(r.usC)}</div><div><span>🏦 Uscite banca</span><br><span class="mb">${eur(r.usB)}</span></div><div><span>Restano (contanti)</span><br><b>${eur(r.resta)}</b></div></div>
           ${r.sp.length?`<div class="note" style="color:var(--ink)"><b>Spese:</b> ${r.sp.map(x=>esc(x.descrizione)+' '+eur(x.importo)+bk(x.metodo)).join(', ')}</div>`:''}`:''}
         ${S.irep.stampeOk && stampeTurno(r).some(haStampe)?`<div class="note" style="color:var(--ink)"><b>Stampe:</b> ${stampeTurno(r).filter(haStampe).map(x=>'<b>'+esc(nomePost(x.nome))+'</b> '+testoStampe(x)).join(' · ')}${stampeTurno(r).filter(haStampe).length>1&&totStpTurno(r)!=null?' · <b>totale turno '+totStpTurno(r).toLocaleString('it-IT')+' stampe</b>':''}</div>`:''}
+        ${S.irep.fayOk?htmlConfrontoFay(r):''}
         <div class="ir-comp"><b>Squadra:</b> ${r.sq.map(({a,c,k})=>`${esc(c?.nome||'?')} <span class="tag">${a.ruolo==='F'?'foto':'stampa'}</span>${k?.importo!=null?' '+eur(k.importo)+bk(k.metodo):''}${k?.nota?' <span class="note">('+esc(k.nota)+')</span>':''}`).join(' · ')||'—'}</div>
       </div>`;
     });
@@ -2416,6 +2457,7 @@ function formIncassiOrg(id){
         ${S.irep.cambiOk?`<label class="campo"><span>Stampe per rotolo</span><input class="str" inputmode="numeric" value="${x.stampe_rotolo??180}"></label>`:''}</div>
       ${x.cambi_ore.length?`<p class="note" style="margin:-4px 0 4px">Cambi carta segnati alle ${x.cambi_ore.map(d=>new Date(d).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})).join(', ')}</p>`:''}
       <p class="note st-tot" style="margin:-4px 0 6px;color:var(--ink)"></p></div>`).join('')}</div>`:''}
+    ${S.irep.fayOk&&fayTurno(r)?`<h4 style="margin:16px 0 6px">Fay Live</h4>${htmlConfrontoFay(r)}<p class="note">Numeri letti dal QR il ${quandoInc(fayTurno(r).letto_il)}${fayTurno(r).letto_da&&collabById(fayTurno(r).letto_da)?' da '+esc(collabById(fayTurno(r).letto_da).nome):''}. Il confronto usa i numeri salvati: dopo una modifica si aggiorna riaprendo.</p>`:''}
     <div class="ir-calc" id="calcOrg"></div>`,
   async f=>{
     const cash=numOrg(f.cash.value), pos=numOrg(f.pos.value), perc=numOrg(f.perc.value);
@@ -2488,7 +2530,7 @@ function pdfIncassiRep(){
     const g=rr.filter(r=>r.t.data===d).sort((a,b)=>titoloRep(a).localeCompare(titoloRep(b))||hm(a.t.ora_inizio).localeCompare(hm(b.t.ora_inizio))), gt=sommaInc(g);
     return `<section><h3>${esc(fmtD(d))}</h3><table><thead><tr><th>Evento</th><th>Orario</th><th>Squadra e compensi</th><th>Contanti</th><th>POS</th><th>% sede</th><th>Spese</th><th>Uscite contanti</th><th>Uscite banca</th><th>Restano</th></tr></thead><tbody>
       ${g.map(r=>`<tr><td>${esc(titoloRep(r))}${r.inviato?'':'<br><span class="r">da inviare</span>'}</td><td>${hm(r.t.ora_inizio)}–${hm(r.t.ora_fine)}</td>
-        <td class="sx">${r.sq.map(({a,c,k})=>esc(c?.nome||'?')+' ('+(a.ruolo==='F'?'F':'S')+')'+(k?.importo!=null?' '+eur(k.importo)+bkT(k.metodo):'')+(k?.nota?' – '+esc(k.nota):'')).join('<br>')}${r.sp.length?'<br><span class="g">Spese: '+r.sp.map(x=>esc(x.descrizione)+' '+eur(x.importo)+bkT(x.metodo)).join(', ')+'</span>':''}${R.stampeOk&&stampeTurno(r).some(haStampe)?'<br><span class="g">Stampe: '+stampeTurno(r).filter(haStampe).map(x=>esc(nomePost(x.nome))+' '+testoStampe(x)).join('; ')+(stampeTurno(r).filter(haStampe).length>1&&totStpTurno(r)!=null?'; totale turno <b>'+totStpTurno(r).toLocaleString('it-IT')+'</b>':'')+'</span>':''}</td>
+        <td class="sx">${r.sq.map(({a,c,k})=>esc(c?.nome||'?')+' ('+(a.ruolo==='F'?'F':'S')+')'+(k?.importo!=null?' '+eur(k.importo)+bkT(k.metodo):'')+(k?.nota?' – '+esc(k.nota):'')).join('<br>')}${r.sp.length?'<br><span class="g">Spese: '+r.sp.map(x=>esc(x.descrizione)+' '+eur(x.importo)+bkT(x.metodo)).join(', ')+'</span>':''}${R.stampeOk&&stampeTurno(r).some(haStampe)?'<br><span class="g">Stampe: '+stampeTurno(r).filter(haStampe).map(x=>esc(nomePost(x.nome))+' '+testoStampe(x)).join('; ')+(stampeTurno(r).filter(haStampe).length>1&&totStpTurno(r)!=null?'; totale turno <b>'+totStpTurno(r).toLocaleString('it-IT')+'</b>':'')+'</span>':''}${R.fayOk&&fayTurno(r)?'<br><span class="g">'+esc(testoConfrontoFayPdf(r))+'</span>':''}</td>
         <td>${eur(r.cash)}</td><td>${eur(r.pos)}</td><td>${eur(r.perc)}${bkT(r.i?.perc_metodo)}</td><td>${eur(r.spese)}</td><td>${eur(r.usC)}</td><td>${eur(r.usB)}</td><td><b>${eur(r.resta)}</b></td></tr>`).join('')}
       </tbody><tfoot><tr><td colspan="3">Totale giorno (compensi ${eur(gt.compensi)})</td><td>${eur(gt.cash)}</td><td>${eur(gt.pos)}</td><td>${eur(gt.perc)}</td><td>${eur(gt.spese)}</td><td>${eur(gt.usC)}</td><td>${eur(gt.usB)}</td><td>${eur(gt.resta)}</td></tr></tfoot></table></section>`; }).join('');
   const html=`<!doctype html><html lang="it"><head><meta charset="utf-8"><title>Report incassi ${esc(R.da)} – ${esc(R.a)}</title>

@@ -322,6 +322,7 @@ function avvioAnteprima(){
     'ant-2':{ incasso:{ cash:320, pos:180.5, percentuale_piscina:50, perc_metodo:'contanti', inviato_il:new Date(Date.now()-3600e3).toISOString() },
               spese:[{ descrizione:'Bar', importo:12.5, metodo:'contanti' }],
               comp:{ 'ant-2-0':{ importo:60, nota:'', metodo:'contanti' }, 'ant-2-1':{ importo:60, nota:'macchina', metodo:'banca' } },
+              fay:{ sede:'Sede di esempio', data_fay:g(0), stampe:780, omaggi:9, scarti:6, file:2, vendute:767, prezzo:6, generato_il:null, letto_il:ora(13,5) },
               stampe:post(3,[{ iniziali:150, finali:40, cambi_carta:0 }, { iniziali:95, finali:120, cambi_carta:1, cambi_ore:[ora(10,40)] }, { iniziali:170, finali:12, cambi_carta:2, cambi_ore:[ora(9,55),ora(11,30)] }]) }
   };
   const ok=d=>Promise.resolve({ data:d, error:null });
@@ -345,6 +346,10 @@ function avvioAnteprima(){
         r.stampe=r.stampe.map(x=>{ const n=(a.p_stampe||[]).find(y=>y.postazione_id===x.postazione_id); if(!n) return x;
           const cam=n.cambi_carta??null; return { ...x, iniziali:n.iniziali??null, finali:n.finali??null, cambi_carta:cam, cambi_ore:x.cambi_ore.slice(0, Math.max(cam||0, 0)) }; });
         return ok({ ok:true }); }
+      case 'inc_fay': { const r=rep[a.p_turno]; return r ? ok(r.fay?JSON.parse(JSON.stringify(r.fay)):null) : no(); }
+      case 'inc_fay_salva': { const r=rep[a.p_turno], f=leggiTestoFay(a.p_testo); if(!r) return no();
+        if(!f) return Promise.resolve({ data:null, error:{ message:'Questo non è il QR del Report giornata di Fay Live.' } });
+        r.fay={ ...f, letto_il:new Date().toISOString() }; return ok(JSON.parse(JSON.stringify(r.fay))); }
       case 'inc_cambio': { const r=rep[a.p_turno], x=r && r.stampe.find(y=>y.postazione_id===a.p_postazione); if(!x) return no();
         if(a.p_delta>0){ x.cambi_carta=(x.cambi_carta||0)+1; x.cambi_ore=[...x.cambi_ore, new Date().toISOString()]; }
         else if(x.cambi_carta>0){ x.cambi_carta--; x.cambi_ore=x.cambi_ore.slice(0,-1); }
@@ -839,20 +844,24 @@ function apriIncassi(id, vai){
   document.querySelectorAll('.velo.dett').forEach(x=>x.remove()); S.giorno=null;
   S.incTurno=id; S.incDati=null; S.incVai=vai||null; S.vista='incassi'; disegna(); window.scrollTo(0,0);
 }
-function chiudiIncassi(){ chiudiPopMetodo(); S.incTurno=null; S.incDati=null; vai('miei'); }
+function chiudiIncassi(){ chiudiPopMetodo(); chiudiLettoreQr(); S.incTurno=null; S.incDati=null; vai('miei'); }
 async function vistaIncassi(){
   const m=document.getElementById('main'); if(!m) return;
   if(!S.incDati){
     m.innerHTML='<div class="vuoto">Carico gli incassi del turno…</div>';
     // stampe per postazione (sql-incassi-stampe.sql): solo con il codice di sessione (o in anteprima);
     // se nel database lo script non c'è ancora la sezione non compare
-    const [{ data, error }, st] = await Promise.all([rpcIo('inc_leggi', { p_turno:S.incTurno }),
-      (S.sess || S.anteprima) ? rpcIo('inc_stampe', { p_turno:S.incTurno }) : Promise.resolve({ error:{ code:'PGRST202' } })]);
+    const conSess = S.sess || S.anteprima, nulla = Promise.resolve({ error:{ code:'PGRST202' } });
+    const [{ data, error }, st, fy] = await Promise.all([rpcIo('inc_leggi', { p_turno:S.incTurno }),
+      conSess ? rpcIo('inc_stampe', { p_turno:S.incTurno }) : nulla,
+      conSess ? rpcIo('inc_fay', { p_turno:S.incTurno }) : nulla]);
     if(S.vista!=='incassi') return;
     if(error || !data){ m.innerHTML='<div class="vuoto">'+esc(error && /modificabili/.test(error.message||'') ? error.message : 'Non riesco a caricare gli incassi. Riprova tra poco.')+'</div><button class="btnsec" onclick="chiudiIncassi()">‹ Torna ai miei turni</button>'; return; }
     S.incDati=data;
     data.stampe = st.error ? null : (st.data||[]);
     data.stampeErr = !!st.error && !manca(st.error);
+    // numeri di Fay Live (sql-incassi-fay.sql): se la funzione non c'è ancora il riquadro non compare
+    data.fayOk = !fy.error; data.fay = fy.error ? null : (fy.data||null);
   }
   const D=S.incDati, i=D.incasso||{};
   const [y,mm,g]=String(D.scade).split('-').map(Number);
@@ -886,6 +895,7 @@ async function vistaIncassi(){
       ${D.stampe.length>1?'<div class="tstp tutte" id="stTutte"></div>':''}
       <p class="nota">Scrivi i numeri che leggi sulla stampante di ogni postazione.${D.stampe.some(conCambi)?' Ogni volta che cambi la carta tocca <b>+ Cambio carta</b> della sua postazione: si salva subito, anche prima di inviare il report.':' Se non hai cambiato la carta lascia vuoto o 0.'}</p>
     </div>` : D.stampeErr ? '<div class="box"><h2>Stampe</h2><p class="nota" style="margin:0">Non riesco a caricare le caselle delle stampe: esci e rientra prima di inviare.</p></div>' : ''}
+    ${D.fayOk ? `<div class="box" id="fayBox">${htmlFay(D)}</div>` : ''}
     <div class="box"><h2>Uscite</h2>
       <div class="riga"><span>% sede</span>${campoUsc('id="perc" aria-label="% sede"', mostraN(i.percentuale_piscina), i.perc_metodo)}</div>
       <div id="spese" oninput="totIncassi()"></div>
@@ -942,6 +952,108 @@ function totStampe(){
   });
   const T=document.getElementById('stTutte');
   if(T) T.innerHTML = tutteOk ? `<span>Totale stampe di tutte le postazioni</span><span>${tutte.toLocaleString('it-IT')}</span>` : '';
+}
+// ---- numeri di Fay Live: QR del Report giornata (Fay Live → Report giornata → «📱 QR per Frame Turni») ----
+// Testo: FAYLIVE1;d=AAAA-MM-GG;st=..;om=..;sc=..;fi=..;ve=..;pr=..;t=AAAA-MM-GGTHH:MM;s=<sede>
+// (stesso formato di testoQrFrameTurni() in Fay-live/pc.html e di tp_pub_inc_fay_salva nel database)
+function leggiTestoFay(t){
+  t=String(t||'').trim(); const p=t.split(';'); if(p[0]!=='FAYLIVE1') return null;
+  const m={}; p.slice(1).forEach(x=>{ const i=x.indexOf('='); if(i>0) m[x.slice(0,i)]=x.slice(i+1); });
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(m.d||'')) return null;
+  const n={}; for(const [k,c] of [['st','stampe'],['om','omaggi'],['sc','scarti'],['fi','file'],['ve','vendute']]){ if(!/^\d{1,7}$/.test(m[k]||'')) return null; n[c]=Number(m[k]); }
+  return { ...n, data_fay:m.d, prezzo:m.pr!=null && m.pr!=='' && !isNaN(Number(m.pr)) ? Number(m.pr) : null, generato_il:m.t||null, sede:m.s||'' };
+}
+function htmlFay(D){
+  const f=D.fay, oraDi=d=>d?new Date(d).toLocaleString('it-IT',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+  if(!f) return `<h2>Fay Live</h2>
+    <p class="nota" style="margin:0 0 10px">A fine servizio, sul PC di Fay Live apri <b>Report giornata</b> → <b>📱 QR per Frame Turni</b> e inquadralo da qui.</p>
+    <button type="button" class="btnpri" style="margin-top:0" onclick="apriLettoreQr()">📷 Leggi QR di Fay Live</button>`;
+  const altroGiorno = f.data_fay && D.data && f.data_fay!==D.data;
+  return `<h2>Fay Live</h2>
+    <div class="riep">
+      <div><span>Stampe</span><b>${f.stampe}</b></div>
+      <div><span>Omaggi</span><span>${f.omaggi}</span></div>
+      <div><span>Scarti</span><span>${f.scarti}</span></div>
+      <div><span>File venduti</span><span>${f.file}</span></div>
+      <div><span>Vendute</span><b>${f.vendute}</b></div>
+    </div>
+    <p class="nota">${esc(f.sede||'')}${f.sede?' · ':''}letto il ${oraDi(f.letto_il)}.${altroGiorno?' <b style="color:var(--red)">⚠ Il QR è della giornata del '+esc(f.data_fay.split('-').reverse().join('/'))+', non di questo turno.</b>':''}</p>
+    <button type="button" class="btnsec" onclick="apriLettoreQr()">📷 Rileggi QR (se hai corretto qualcosa in Fay Live)</button>`;
+}
+async function salvaTestoFay(testo){
+  const D=S.incDati; if(!D) return false;
+  const f=leggiTestoFay(testo);
+  if(!f){ toast('Questo non è il QR del Report giornata di Fay Live.',true); return false; }
+  if(D.data && f.data_fay!==D.data && !confirm('Il QR è della giornata del '+f.data_fay.split('-').reverse().join('/')+', ma il turno è del '+D.data.split('-').reverse().join('/')+'. Lo salvo lo stesso?')) return false;
+  const { data, error } = await rpcIo('inc_fay_salva', { p_turno:S.incTurno, p_testo:String(testo).trim() });
+  if(error){ toast(error.message||'Numeri di Fay Live non salvati, riprova.',true); return false; }
+  D.fay=data; const b=document.getElementById('fayBox'); if(b) b.innerHTML=htmlFay(D);
+  toast('Numeri di Fay Live salvati ✓');
+  return true;
+}
+// lettore: fotocamera dal vivo (BarcodeDetector se il telefono lo ha, altrimenti jsQR); se la fotocamera non parte, una foto
+const JSQR_URL='https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';
+function caricaJsQR(){
+  if(window.jsQR) return Promise.resolve(true);
+  return new Promise(ok=>{ const s=document.createElement('script'); s.src=JSQR_URL; s.onload=()=>ok(!!window.jsQR); s.onerror=()=>ok(false); document.head.appendChild(s); });
+}
+let QRL=null;   // { flusso, fermo }
+async function cercaQrIn(sorgente, w, h){
+  if('BarcodeDetector' in window){
+    try{ const det=new BarcodeDetector({ formats:['qr_code'] }); const r=await det.detect(sorgente); if(r && r[0] && r[0].rawValue) return r[0].rawValue; }catch(e){}
+  }
+  if(!window.jsQR) return null;
+  const c=document.createElement('canvas'), sc=Math.min(1, 1000/Math.max(w,h)); c.width=Math.round(w*sc); c.height=Math.round(h*sc);
+  const x=c.getContext('2d', { willReadFrequently:true }); x.drawImage(sorgente,0,0,c.width,c.height);
+  const im=x.getImageData(0,0,c.width,c.height), r=window.jsQR(im.data, c.width, c.height, { inversionAttempts:'attemptBoth' });
+  return r && r.data ? r.data : null;
+}
+async function apriLettoreQr(){
+  chiudiLettoreQr();
+  const v=document.createElement('div'); v.className='velo'; v.id='qrVelo';
+  v.innerHTML=`<div class="box" style="text-align:center"><h2>Inquadra il QR di Fay Live</h2>
+    <video id="qrVideo" playsinline muted style="width:100%;border-radius:10px;background:#000;max-height:55vh"></video>
+    <p class="nota" id="qrStato">Accendo la fotocamera…</p>
+    <label class="btnsec" style="display:block;cursor:pointer">📸 Fai una foto al QR<input type="file" accept="image/*" capture="environment" style="display:none" onchange="qrDaFoto(this)"></label>
+    <button type="button" class="btnlink" onclick="chiudiLettoreQr()">Annulla</button></div>`;
+  document.body.appendChild(v);
+  QRL={ flusso:null, fermo:false };
+  const stato=t=>{ const e=document.getElementById('qrStato'); if(e) e.textContent=t; };
+  caricaJsQR();   // pronto anche per la foto
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ stato('Fotocamera non disponibile qui: usa «Fai una foto al QR».'); return; }
+  try{
+    const fl=await navigator.mediaDevices.getUserMedia({ video:{ facingMode:{ ideal:'environment' } }, audio:false });
+    if(!QRL || QRL.fermo){ fl.getTracks().forEach(t=>t.stop()); return; }
+    QRL.flusso=fl; const vid=document.getElementById('qrVideo'); vid.srcObject=fl; await vid.play();
+    if(!('BarcodeDetector' in window) && !(await caricaJsQR())){ stato('Non riesco a caricare il lettore: controlla la connessione o usa «Fai una foto al QR».'); return; }
+    stato('Tieni il QR dentro il riquadro, a 20–40 cm.');
+    const giro=async()=>{
+      if(!QRL || QRL.fermo) return;
+      if(vid.readyState>=2 && vid.videoWidth){
+        const t=await cercaQrIn(vid, vid.videoWidth, vid.videoHeight);
+        if(t && QRL && !QRL.fermo){ chiudiLettoreQr(); salvaTestoFay(t); return; }
+      }
+      setTimeout(giro, 250);
+    };
+    giro();
+  }catch(e){ stato('La fotocamera non si apre (permesso negato o già in uso): usa «Fai una foto al QR».'); }
+}
+function chiudiLettoreQr(){
+  if(QRL){ QRL.fermo=true; if(QRL.flusso) QRL.flusso.getTracks().forEach(t=>t.stop()); QRL=null; }
+  const v=document.getElementById('qrVelo'); if(v) v.remove();
+}
+async function qrDaFoto(inp){
+  const f=inp.files && inp.files[0]; if(!f) return;
+  const st=document.getElementById('qrStato'); if(st) st.textContent='Cerco il QR nella foto…';
+  await caricaJsQR();
+  const img=new Image(), url=URL.createObjectURL(f);
+  img.onload=async()=>{
+    const t=await cercaQrIn(img, img.naturalWidth, img.naturalHeight); URL.revokeObjectURL(url);
+    if(t){ chiudiLettoreQr(); salvaTestoFay(t); }
+    else if(st) st.textContent='Nella foto non trovo il QR: avvicinati, tienilo dritto e senza riflessi, e riprova.';
+  };
+  img.onerror=()=>{ URL.revokeObjectURL(url); if(st) st.textContent='Non riesco ad aprire la foto, riprova.'; };
+  img.src=url; inp.value='';
 }
 // + / − cambio carta: si salva subito nel database, con l'ora
 async function cambioCarta(k, delta){
