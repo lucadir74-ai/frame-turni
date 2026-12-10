@@ -117,6 +117,13 @@ main{max-width:640px;margin:0 auto;padding:16px}
 .inc .met{align-self:flex-end;border:0;background:none;padding:0 2px;font:600 .78rem var(--fc);color:var(--ok);white-space:nowrap}
 .inc .met.banca{color:#1E6FD9}
 .inc .spesa{align-items:start}
+/* stampe: una riga per postazione con 3 caselle (iniziali, finali, cambi carta) */
+.inc .post{border-top:1px solid var(--line);padding:10px 0 4px}
+.inc .post:first-of-type{border-top:0;padding-top:0}
+.inc .post b{display:block;margin-bottom:6px}
+.inc .st3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.inc .st3 label{display:flex;flex-direction:column;gap:3px;font-size:.8rem;color:var(--muted);font-weight:600}
+.inc .st3 input{text-align:right;font-variant-numeric:tabular-nums}
 #metPop{position:absolute;z-index:30;top:calc(100% - 18px);right:0;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:10px;width:230px}
 #metPop p{margin:0 0 8px;font-size:.85rem;font-weight:600;color:var(--muted)}
 #metPop div{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -296,11 +303,14 @@ function avvioAnteprima(){
   ].map(t=>({ ...t, visibile:true, colore:null, pubblicato:true, annullato:false, fotografi:2, stampatori:1,
               indirizzo:null, mia_risposta:'si', mio_cand:false, candidati:[] }));
   // primo turno da compilare, secondo con un report già inviato, terzo nel futuro (lì il tasto non c'è ancora)
+  // stampe: il primo turno ha 2 postazioni vuote, il secondo 3 già compilate
+  const post=(n,v)=>Array.from({length:n},(_,i)=>({ postazione_id:'ant-post-'+(i+1), nome:'Postazione '+(i+1), ...(v?v[i]:{}) }));
   const rep={
-    'ant-1':{ incasso:null, spese:[], comp:{} },
+    'ant-1':{ incasso:null, spese:[], comp:{}, stampe:post(2) },
     'ant-2':{ incasso:{ cash:320, pos:180.5, percentuale_piscina:50, perc_metodo:'contanti', inviato_il:new Date(Date.now()-3600e3).toISOString() },
               spese:[{ descrizione:'Bar', importo:12.5, metodo:'contanti' }],
-              comp:{ 'ant-2-0':{ importo:60, nota:'', metodo:'contanti' }, 'ant-2-1':{ importo:60, nota:'macchina', metodo:'banca' } } }
+              comp:{ 'ant-2-0':{ importo:60, nota:'', metodo:'contanti' }, 'ant-2-1':{ importo:60, nota:'macchina', metodo:'banca' } },
+              stampe:post(3,[{ iniziali:1200, finali:1385, cambi_carta:0 }, { iniziali:640, finali:902, cambi_carta:1 }, { iniziali:3010, finali:3118, cambi_carta:0 }]) }
   };
   const ok=d=>Promise.resolve({ data:d, error:null });
   const no=()=>Promise.resolve({ data:null, error:{ message:'Anteprima: qui non si salva niente.' } });
@@ -317,6 +327,10 @@ function avvioAnteprima(){
       case 'inc_salva': { const r=rep[a.p_turno]; if(!r) return no();
         r.incasso={ cash:a.p_cash, pos:a.p_pos, percentuale_piscina:a.p_perc, perc_metodo:a.p_perc_metodo, inviato_il:new Date().toISOString() };
         r.spese=a.p_spese||[]; r.comp={}; (a.p_compensi||[]).forEach(c=>r.comp[c.assegnazione_id]=c);
+        return ok({ ok:true }); }
+      case 'inc_stampe': { const r=rep[a.p_turno]; return r ? ok(JSON.parse(JSON.stringify(r.stampe))) : no(); }
+      case 'inc_stampe_salva': { const r=rep[a.p_turno]; if(!r) return no();
+        r.stampe=r.stampe.map(x=>{ const n=(a.p_stampe||[]).find(y=>y.postazione_id===x.postazione_id)||{}; return { postazione_id:x.postazione_id, nome:x.nome, iniziali:n.iniziali??null, finali:n.finali??null, cambi_carta:n.cambi_carta??null }; });
         return ok({ ok:true }); }
       case 'profilo': return ok({ nome:IO.nome, telefono:'', email:'', ruolo:'S', auto:false });
       default: return no();
@@ -812,10 +826,15 @@ async function vistaIncassi(){
   const m=document.getElementById('main'); if(!m) return;
   if(!S.incDati){
     m.innerHTML='<div class="vuoto">Carico gli incassi del turno…</div>';
-    const { data, error } = await rpcIo('inc_leggi', { p_turno:S.incTurno });
+    // stampe per postazione (sql-incassi-stampe.sql): solo con il codice di sessione (o in anteprima);
+    // se nel database lo script non c'è ancora la sezione non compare
+    const [{ data, error }, st] = await Promise.all([rpcIo('inc_leggi', { p_turno:S.incTurno }),
+      (S.sess || S.anteprima) ? rpcIo('inc_stampe', { p_turno:S.incTurno }) : Promise.resolve({ error:{ code:'PGRST202' } })]);
     if(S.vista!=='incassi') return;
     if(error || !data){ m.innerHTML='<div class="vuoto">'+esc(error && /modificabili/.test(error.message||'') ? error.message : 'Non riesco a caricare gli incassi. Riprova tra poco.')+'</div><button class="btnsec" onclick="chiudiIncassi()">‹ Torna ai miei turni</button>'; return; }
     S.incDati=data;
+    data.stampe = st.error ? null : (st.data||[]);
+    data.stampeErr = !!st.error && !manca(st.error);
   }
   const D=S.incDati, i=D.incasso||{};
   const [y,mm,g]=String(D.scade).split('-').map(Number);
@@ -828,6 +847,16 @@ async function vistaIncassi(){
       <label class="riga"><span>POS</span><input class="euro" id="pos" inputmode="decimal" placeholder="0,00" value="${mostraN(i.pos)}" oninput="totIncassi()"></label>
       <div class="tot"><span>Totale incasso</span><span id="tot"></span></div>
     </div>
+    ${D.stampe ? `<div class="box" id="stampe"><h2>Stampe</h2>
+      ${D.stampe.map(x=>`<div class="post" data-pid="${esc(x.postazione_id||'')}">
+        <b>${esc(x.nome)}</b>
+        <div class="st3">
+          <label>Stampe iniziali<input class="si0" inputmode="numeric" placeholder="0" value="${x.iniziali??''}"></label>
+          <label>Stampe finali<input class="sf" inputmode="numeric" placeholder="0" value="${x.finali??''}"></label>
+          <label>Cambi carta<input class="sc" inputmode="numeric" placeholder="0" value="${x.cambi_carta??''}"></label>
+        </div></div>`).join('')}
+      <p class="nota">Scrivi i numeri che leggi sulla stampante di ogni postazione. Se non hai cambiato la carta lascia vuoto o 0.</p>
+    </div>` : D.stampeErr ? '<div class="box"><h2>Stampe</h2><p class="nota" style="margin:0">Non riesco a caricare le caselle delle stampe: esci e rientra prima di inviare.</p></div>' : ''}
     <div class="box"><h2>Uscite</h2>
       <div class="riga"><span>% sede</span>${campoUsc('id="perc" aria-label="% sede"', mostraN(i.percentuale_piscina), i.perc_metodo)}</div>
       <div id="spese" oninput="totIncassi()"></div>
@@ -927,8 +956,26 @@ async function inviaIncassi(){
     if(Number.isNaN(v) || (v!=null && v<0)) return toast('Controlla il compenso di '+r.querySelector('b').textContent+'.',true);
     compensi.push({ assegnazione_id:r.dataset.id, importo:v, nota:n, metodo:metodoDi(r.querySelector('.ci')) });
   }
+  // stampe per postazione: solo numeri interi (vuoto = non scritto)
+  let stampe=null;
+  if(S.incDati && S.incDati.stampe){
+    stampe=[];
+    const intero=v=>{ v=String(v||'').trim().replace(/[\s.]/g,''); if(!v) return null; return /^\d+$/.test(v) ? Number(v) : NaN; };
+    for(const r of document.querySelectorAll('#stampe .post')){
+      const nome=r.querySelector('b').textContent;
+      const x={ postazione_id:r.dataset.pid||null, iniziali:intero(r.querySelector('.si0').value), finali:intero(r.querySelector('.sf').value), cambi_carta:intero(r.querySelector('.sc').value) };
+      if([x.iniziali,x.finali,x.cambi_carta].some(Number.isNaN)) return toast('Controlla le stampe di '+nome+': scrivi solo numeri interi.',true);
+      if((x.iniziali??0)>10000000 || (x.finali??0)>10000000 || (x.cambi_carta??0)>1000) return toast('Controlla le stampe di '+nome+'.',true);
+      stampe.push(x);
+    }
+  }
   chiudiPopMetodo();
   const b=document.getElementById('salvaInc'); b.disabled=true; b.textContent='Invio…';
+  // prima le stampe, poi gli incassi: così "inviato" vuol dire che è arrivato tutto
+  if(stampe){
+    const rs = await rpcIo('inc_stampe_salva', { p_turno:S.incTurno, p_stampe:stampe });
+    if(rs.error){ b.disabled=false; b.textContent='Invia report'; return toast(rs.error.message||'Stampe non inviate, riprova.',true); }
+  }
   // con sql-incassi-contanti-banca.sql il database salva anche contanti/banca (p_perc_metodo + "metodo" di spese e compensi)
   const { error } = await rpcIo('inc_salva', { p_turno:S.incTurno, p_cash:cash, p_pos:pos, p_perc:perc,
     p_perc_metodo:metodoDi(document.getElementById('perc')), p_spese:spese, p_compensi:compensi });

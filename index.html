@@ -2214,18 +2214,34 @@ async function caricaIncassiRep(){
   const t=await q; if(errore(t.error)) return;
   // "Solo piscine" = turni delle sedi con il nome nascosto ai ragazzi (tutte le piscine, di qualsiasi evento)
   const turni=t.data.filter(x=>!x.annullato && (R.ev!=='piscine' || !sedeVisibile(piscinaById(x.piscina_id)))), ids=turni.map(x=>x.id);
-  let ass=[], inc=[], spe=[], comp=[];
+  let ass=[], inc=[], spe=[], comp=[], sta=[];
   if(ids.length){
-    const [a,i,sp]=await Promise.all([
+    const [a,i,sp,st]=await Promise.all([
       sb.from('tp_assegnazioni').select('*').in('turno_id',ids),
       sb.from('tp_incassi').select('*').in('turno_id',ids),
-      sb.from('tp_spese').select('*').in('turno_id',ids)]);
+      sb.from('tp_spese').select('*').in('turno_id',ids),
+      sb.from('tp_stampe').select('*').in('turno_id',ids)]);
     if(errore(a.error)||errore(i.error)||errore(sp.error)) return;
     ass=a.data; inc=i.data; spe=sp.data;
+    // stampe per postazione (sql-incassi-stampe.sql): se la tabella non c'è ancora, il report funziona come prima
+    R.stampeOk=!st.error; sta=st.error?[]:st.data;
     if(ass.length){ const k=await sb.from('tp_compensi').select('*').in('assegnazione_id',ass.map(x=>x.id)); if(errore(k.error)) return; comp=k.data; }
   }
-  R.dati={turni,ass,inc,spe,comp}; disegnaIncassiRep();
+  R.dati={turni,ass,inc,spe,comp,sta}; disegnaIncassiRep();
 }
+// caselle stampe di un turno: postazioni dell'evento (per nome) + righe salvate di postazioni tolte dopo; se nessuna, una "Stampante".
+// Stessa regola della funzione tp_inc_stampe_lista nel database.
+function stampeTurno(r){
+  const sal=(S.irep.dati.sta||[]).filter(x=>x.turno_id===r.t.id);
+  const ids=postDiEvento(r.e);
+  const lista=ids.map(id=>({postazione_id:id, nome:postazioneById(id).nome, ord:0})).sort((a,b)=>a.nome.localeCompare(b.nome));
+  sal.filter(x=>!x.postazione_id || !ids.includes(x.postazione_id)).forEach(x=>lista.push({postazione_id:x.postazione_id||null, nome:x.nome_postazione||'Stampante', ord:1}));
+  if(!lista.length) lista.push({postazione_id:null, nome:'Stampante', ord:2});
+  return lista.sort((a,b)=>a.ord-b.ord||a.nome.localeCompare(b.nome))
+    .map(p=>({...p, ...(sal.find(x=>(x.postazione_id||null)===p.postazione_id)||{}), nome:p.nome}));
+}
+const haStampe=x=>x.iniziali!=null||x.finali!=null||x.cambi_carta!=null;
+function testoStampe(x){ return 'iniziali '+(x.iniziali??'—')+' · finali '+(x.finali??'—')+' · cambi carta '+(x.cambi_carta??0); }
 // un record per turno con tutti i conti fatti
 function righeIncassi(){
   const {turni,ass,inc,spe,comp}=S.irep.dati, N=x=>Number(x||0);
@@ -2291,6 +2307,7 @@ function disegnaIncassiRep(){
           <div><span>Spese</span><br>${eur(r.spese)}</div><div><span>Compensi</span><br>${eur(r.compensi)}</div>
           <div><span>💶 Uscite contanti</span><br>${eur(r.usC)}</div><div><span>🏦 Uscite banca</span><br><span class="mb">${eur(r.usB)}</span></div><div><span>Restano (contanti)</span><br><b>${eur(r.resta)}</b></div></div>
           ${r.sp.length?`<div class="note" style="color:var(--ink)"><b>Spese:</b> ${r.sp.map(x=>esc(x.descrizione)+' '+eur(x.importo)+bk(x.metodo)).join(', ')}</div>`:''}`:''}
+        ${S.irep.stampeOk && stampeTurno(r).some(haStampe)?`<div class="note" style="color:var(--ink)"><b>Stampe:</b> ${stampeTurno(r).filter(haStampe).map(x=>'<b>'+esc(x.nome)+'</b> '+testoStampe(x)).join(' · ')}</div>`:''}
         <div class="ir-comp"><b>Squadra:</b> ${r.sq.map(({a,c,k})=>`${esc(c?.nome||'?')} <span class="tag">${a.ruolo==='F'?'foto':'stampa'}</span>${k?.importo!=null?' '+eur(k.importo)+bk(k.metodo):''}${k?.nota?' <span class="note">('+esc(k.nota)+')</span>':''}`).join(' · ')||'—'}</div>
       </div>`;
     });
@@ -2369,6 +2386,13 @@ function formIncassiOrg(id){
     ${r.sq.map(({a,c,k})=>`<div class="due" style="align-items:end">
       <label class="campo"><span>${esc(c?.nome||'?')} (${a.ruolo==='F'?'foto':'stampa'})</span>${campoUscOrg('imp_'+a.id, 'ci', mostraOrg(k?.importo), k?.metodo)}</label>
       <label class="campo"><span>Nota</span><input name="nota_${a.id}" placeholder="es. macchina, trasferta" maxlength="200" value="${esc(k?.nota||'')}"></label></div>`).join('')||'<p class="note">Nessuno in squadra.</p>'}
+    ${S.irep.stampeOk?`<h4 style="margin:16px 0 6px">Stampe</h4>
+    <div id="stOrg">${stampeTurno(r).map(x=>`<div class="st-org" data-pid="${esc(x.postazione_id||'')}" data-nome="${esc(x.nome)}">
+      <b style="display:block;margin:6px 0 2px">${esc(x.nome)}</b>
+      <div class="due" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+        <label class="campo"><span>Iniziali</span><input class="sti" inputmode="numeric" value="${x.iniziali??''}"></label>
+        <label class="campo"><span>Finali</span><input class="stf" inputmode="numeric" value="${x.finali??''}"></label>
+        <label class="campo"><span>Cambi carta</span><input class="stc" inputmode="numeric" value="${x.cambi_carta??''}"></label></div></div>`).join('')}</div>`:''}
     <div class="ir-calc" id="calcOrg"></div>`,
   async f=>{
     const cash=numOrg(f.cash.value), pos=numOrg(f.pos.value), perc=numOrg(f.perc.value);
@@ -2387,6 +2411,19 @@ function formIncassiOrg(id){
       if(Number.isNaN(v)||(v!=null&&v<0)){ toast('Controlla i compensi.',true); return false; }
       if(v==null && !nota) daTogliere.push(a.id); else daSalvare.push({assegnazione_id:a.id, importo:v, nota, metodo:metodoOrg(f['imp_'+a.id]), aggiornato_il:new Date().toISOString()});
     }
+    // stampe per postazione: solo numeri interi; le righe tutte vuote non si salvano
+    let stampe=null;
+    if(S.irep.stampeOk){
+      stampe=[];
+      const intero=v=>{ v=String(v||'').trim().replace(/[\s.]/g,''); if(!v) return null; return /^\d+$/.test(v)?Number(v):NaN; };
+      for(const el of f.querySelectorAll('#stOrg .st-org')){
+        const x={turno_id:id, postazione_id:el.dataset.pid||null, nome_postazione:el.dataset.nome,
+          iniziali:intero(el.querySelector('.sti').value), finali:intero(el.querySelector('.stf').value), cambi_carta:intero(el.querySelector('.stc').value)};
+        if([x.iniziali,x.finali,x.cambi_carta].some(Number.isNaN) || (x.iniziali??0)>10000000 || (x.finali??0)>10000000 || (x.cambi_carta??0)>1000){
+          toast('Controlla le stampe di '+x.nome_postazione+': scrivi solo numeri interi.',true); return false; }
+        if(haStampe(x)) stampe.push({...x, aggiornato_il:new Date().toISOString(), aggiornato_da:S.me?.id||null});
+      }
+    }
     // incasso: si aggiorna la riga del turno, se non c'è si crea (l'invio del ragazzo resta segnato com'era)
     const ora=new Date().toISOString(), perc_metodo=metodoOrg(f.perc);
     const vuoto = cash==null && pos==null && perc==null;
@@ -2398,6 +2435,11 @@ function formIncassiOrg(id){
     if(spese.length && errore((await sb.from('tp_spese').insert(spese)).error)) return false;
     if(daSalvare.length && errore((await sb.from('tp_compensi').upsert(daSalvare)).error)) return false;
     if(daTogliere.length && errore((await sb.from('tp_compensi').delete().in('assegnazione_id',daTogliere)).error)) return false;
+    // stampe: si riscrivono tutte quelle del turno
+    if(stampe){
+      if(errore((await sb.from('tp_stampe').delete().eq('turno_id',id)).error)) return false;
+      if(stampe.length && errore((await sb.from('tp_stampe').insert(stampe)).error)) return false;
+    }
     toast('Incassi salvati.');
     await caricaIncassiRep();
   }, 'Salva');
@@ -2415,7 +2457,7 @@ function pdfIncassiRep(){
     const g=rr.filter(r=>r.t.data===d).sort((a,b)=>titoloRep(a).localeCompare(titoloRep(b))||hm(a.t.ora_inizio).localeCompare(hm(b.t.ora_inizio))), gt=sommaInc(g);
     return `<section><h3>${esc(fmtD(d))}</h3><table><thead><tr><th>Evento</th><th>Orario</th><th>Squadra e compensi</th><th>Contanti</th><th>POS</th><th>% sede</th><th>Spese</th><th>Uscite contanti</th><th>Uscite banca</th><th>Restano</th></tr></thead><tbody>
       ${g.map(r=>`<tr><td>${esc(titoloRep(r))}${r.inviato?'':'<br><span class="r">da inviare</span>'}</td><td>${hm(r.t.ora_inizio)}–${hm(r.t.ora_fine)}</td>
-        <td class="sx">${r.sq.map(({a,c,k})=>esc(c?.nome||'?')+' ('+(a.ruolo==='F'?'F':'S')+')'+(k?.importo!=null?' '+eur(k.importo)+bkT(k.metodo):'')+(k?.nota?' – '+esc(k.nota):'')).join('<br>')}${r.sp.length?'<br><span class="g">Spese: '+r.sp.map(x=>esc(x.descrizione)+' '+eur(x.importo)+bkT(x.metodo)).join(', ')+'</span>':''}</td>
+        <td class="sx">${r.sq.map(({a,c,k})=>esc(c?.nome||'?')+' ('+(a.ruolo==='F'?'F':'S')+')'+(k?.importo!=null?' '+eur(k.importo)+bkT(k.metodo):'')+(k?.nota?' – '+esc(k.nota):'')).join('<br>')}${r.sp.length?'<br><span class="g">Spese: '+r.sp.map(x=>esc(x.descrizione)+' '+eur(x.importo)+bkT(x.metodo)).join(', ')+'</span>':''}${R.stampeOk&&stampeTurno(r).some(haStampe)?'<br><span class="g">Stampe: '+stampeTurno(r).filter(haStampe).map(x=>esc(x.nome)+' '+testoStampe(x)).join('; ')+'</span>':''}</td>
         <td>${eur(r.cash)}</td><td>${eur(r.pos)}</td><td>${eur(r.perc)}${bkT(r.i?.perc_metodo)}</td><td>${eur(r.spese)}</td><td>${eur(r.usC)}</td><td>${eur(r.usB)}</td><td><b>${eur(r.resta)}</b></td></tr>`).join('')}
       </tbody><tfoot><tr><td colspan="3">Totale giorno (compensi ${eur(gt.compensi)})</td><td>${eur(gt.cash)}</td><td>${eur(gt.pos)}</td><td>${eur(gt.perc)}</td><td>${eur(gt.spese)}</td><td>${eur(gt.usC)}</td><td>${eur(gt.usB)}</td><td>${eur(gt.resta)}</td></tr></tfoot></table></section>`; }).join('');
   const html=`<!doctype html><html lang="it"><head><meta charset="utf-8"><title>Report incassi ${esc(R.da)} – ${esc(R.a)}</title>
