@@ -2199,7 +2199,8 @@ async function vistaIncassiRep(){
     <label class="campo" style="margin:0"><span>Dal</span><input type="date" id="iDa" value="${R.da}"></label>
     <label class="campo" style="margin:0"><span>Al</span><input type="date" id="iA" value="${R.a}"></label>
     <label class="campo" style="margin:0"><span>Evento</span><select id="iEv"><option value="tutti">Tutti gli eventi</option><option value="piscine" ${R.ev==='piscine'?'selected':''}>Solo piscine</option>${S.irepEv.map(e=>`<option value="${e.id}" ${R.ev===e.id?'selected':''}>${esc(nomeEvRep(e))}</option>`).join('')}</select></label>
-    <button class="btn pri" style="align-self:end" onclick="caricaIncassiRep()">Mostra</button></div><div id="iOut"></div>`;
+    <button class="btn pri" style="align-self:end" onclick="caricaIncassiRep()">Mostra</button>
+    <a class="btn" style="align-self:end;margin-left:auto;text-decoration:none" href="calendario.html?anteprima=incassi" target="_blank" rel="noopener" title="Apre il calendario come lo vede uno stampatore, con turni inventati: non salva e non invia niente">👁 Anteprima stampatore</a></div><div id="iOut"></div>`;
   caricaIncassiRep();   // rilegge sempre: i report dei ragazzi arrivano in qualsiasi momento
 }
 function nomeEvRep(e){ const p=piscinaById(e.piscina_id); return e.nome || p?.nome || 'Evento'; }

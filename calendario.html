@@ -90,6 +90,7 @@ main{max-width:640px;margin:0 auto;padding:16px}
 .daconf button{background:var(--water);color:#fff;border:0;border-radius:8px;padding:8px 16px;font-weight:600}
 .note48{font-size:.88rem;color:var(--muted);margin:6px 0 8px}
 /* incassi del turno */
+.anteprima{background:#ffd54a;color:#3a2a00;text-align:center;font-weight:700;font-size:.85rem;padding:6px 10px}
 .incbox{margin-top:10px;border-top:1px dashed var(--line);padding-top:10px}
 .incbox .ok{color:var(--ok);font-weight:600;font-size:.9rem;margin:0 0 6px}
 .inc .box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
@@ -279,7 +280,53 @@ async function entraConCodice(codice){
 }
 function messaggio(t){ document.getElementById('app').innerHTML='<header><div class="top"><img class="logo" src="logo-bianco.png" alt="Frame About You"><h1>Calendario</h1></div><div class="corsia"></div></header><main><div class="vuoto">'+t+'</div></main>'; }
 
+// ---------- ANTEPRIMA PER GLI ORGANIZZATORI (calendario.html?anteprima=incassi) ----------
+// Si apre dal gestionale (Incassi → "Anteprima stampatore"): mostra "I miei turni" e gli incassi come li vede uno stampatore,
+// con turni INVENTATI (date calcolate da oggi), così si vede sempre, anche quando non ci sono turni veri.
+// Non usa il database e non tocca il telefono: niente sessione salvata, niente notifiche, "Invia report" resta finto.
+function inAnteprima(){ try{ return new URLSearchParams(location.search).get('anteprima')==='incassi'; }catch(e){ return false; } }
+function avvioAnteprima(){
+  const g=n=>{ const d=new Date(); d.setDate(d.getDate()+n); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
+  const IO={ id:'anteprima', nome:'Stampatore di prova' };
+  const sq=n=>[{ nome:IO.nome, ruolo:'S', io:true }, { nome:'Fotografo A', ruolo:'F', io:false }, { nome:'Fotografo B', ruolo:'F', io:false }].slice(0,n);
+  const turni=[
+    { id:'ant-1', data:g(-1), ora_inizio:'15:00', ora_fine:'19:00', piscina:'Sede di esempio', evento:'Evento di esempio', squadra:sq(3) },
+    { id:'ant-2', data:g(0),  ora_inizio:'09:00', ora_fine:'13:00', piscina:'Sede di esempio', evento:'Evento di esempio', squadra:sq(2) },
+    { id:'ant-3', data:g(2),  ora_inizio:'10:00', ora_fine:'14:00', piscina:'Sede di esempio', evento:'Evento di esempio', squadra:sq(3) }
+  ].map(t=>({ ...t, visibile:true, colore:null, pubblicato:true, annullato:false, fotografi:2, stampatori:1,
+              indirizzo:null, mia_risposta:'si', mio_cand:false, candidati:[] }));
+  // primo turno da compilare, secondo con un report già inviato, terzo nel futuro (lì il tasto non c'è ancora)
+  const rep={
+    'ant-1':{ incasso:null, spese:[], comp:{} },
+    'ant-2':{ incasso:{ cash:320, pos:180.5, percentuale_piscina:50, perc_metodo:'contanti', inviato_il:new Date(Date.now()-3600e3).toISOString() },
+              spese:[{ descrizione:'Bar', importo:12.5, metodo:'contanti' }],
+              comp:{ 'ant-2-0':{ importo:60, nota:'', metodo:'contanti' }, 'ant-2-1':{ importo:60, nota:'macchina', metodo:'banca' } } }
+  };
+  const ok=d=>Promise.resolve({ data:d, error:null });
+  const no=()=>Promise.resolve({ data:null, error:{ message:'Anteprima: qui non si salva niente.' } });
+  const scade=d=>{ const [y,m,gg]=d.split('-').map(Number); const s=new Date(y,m-1,gg+3); return s.getFullYear()+'-'+String(s.getMonth()+1).padStart(2,'0')+'-'+String(s.getDate()).padStart(2,'0'); };
+  sb={ rpc:(nome,a)=>{
+    switch(nome.replace(/^tp_(s|pub)_/,'')){
+      case 'calendario': return ok({ io:IO, turni:JSON.parse(JSON.stringify(turni)) });
+      case 'squadre': return ok([]);
+      case 'inc_miei': return ok(turni.filter(t=>rep[t.id]).map(t=>({ turno_id:t.id, scade:scade(t.data), inviato_il:rep[t.id].incasso&&rep[t.id].incasso.inviato_il })));
+      case 'inc_leggi': { const t=turni.find(x=>x.id===a.p_turno), r=rep[a.p_turno]; if(!t||!r) return no();
+        return ok(JSON.parse(JSON.stringify({ turno_id:t.id, piscina:t.piscina, evento:t.evento, data:t.data, ora_inizio:t.ora_inizio, ora_fine:t.ora_fine,
+          scade:scade(t.data), incasso:r.incasso, spese:r.spese,
+          squadra:t.squadra.map((x,i)=>({ assegnazione_id:t.id+'-'+i, nome:x.nome, ruolo:x.ruolo, ...(r.comp[t.id+'-'+i]||{}) })) }))); }
+      case 'inc_salva': { const r=rep[a.p_turno]; if(!r) return no();
+        r.incasso={ cash:a.p_cash, pos:a.p_pos, percentuale_piscina:a.p_perc, perc_metodo:a.p_perc_metodo, inviato_il:new Date().toISOString() };
+        r.spese=a.p_spese||[]; r.comp={}; (a.p_compensi||[]).forEach(c=>r.comp[c.assegnazione_id]=c);
+        return ok({ ok:true }); }
+      case 'profilo': return ok({ nome:IO.nome, telefono:'', email:'', ruolo:'S', auto:false });
+      default: return no();
+    } } };
+  S.anteprima=true; S.sess=null; S.io={ id:IO.id }; S.vista='miei';
+  carica().then(r=>{ if(!r) return messaggio('Anteprima non disponibile.'); S.io=r.io; disegna(); });
+}
+
 async function avvio(){
+  if(inAnteprima()) return avvioAnteprima();
   if(!window.supabase) return messaggio('Connessione assente: ricarica la pagina.');
   if(!/^https:\/\/.+\.supabase\.co/.test(window.SUPABASE_URL||'')) return messaggio('Configurazione mancante.');
   sb = supabase.createClient(window.SUPABASE_URL, window.SUPABASE_KEY, { auth:{ persistSession:false } });
@@ -459,6 +506,7 @@ async function incollaLink(ev){
 }
 const WA_ORG = '393351755398';   // WhatsApp di Betty per gli avvisi di ritiro
 function cambiaNome(){
+  if(S.anteprima) return;   // l'anteprima non deve mai cancellare l'accesso salvato su questo telefono
   if(!confirm(S.sess ? 'Vuoi uscire? Per rientrare su questo telefono ti servirà il tuo link personale (chiedilo agli organizzatori).' : 'Vuoi uscire? Per rientrare dovrai riscrivere i tuoi dati.')) return;
   if(S.sess) sb.rpc('tp_s_esci', { p_sessione:S.sess }).then(()=>{}, ()=>{});
   scriviIo(null); scriviSess(null); S.io=null; S.sess=null; formIscrizione();
@@ -470,7 +518,8 @@ async function ricarica(){
 function disegna(){
   if(S.vista==='messaggi' && !S.chatOk) S.vista='cal';   // chat non attiva (SQL non lanciato) o telefono non ancora collegato
   document.getElementById('app').innerHTML = `<header>
-    <div class="top"><img class="logo" src="logo-bianco.png" alt="Frame About You"><h1>Ciao ${esc(S.io.nome)}</h1><button onclick="cambiaNome()">Non sei tu?</button></div>
+    <div class="top"><img class="logo" src="logo-bianco.png" alt="Frame About You"><h1>Ciao ${esc(S.io.nome)}</h1>${S.anteprima?'':'<button onclick="cambiaNome()">Non sei tu?</button>'}</div>
+    ${S.anteprima?'<div class="anteprima">👁 ANTEPRIMA · turni e cifre inventati, niente viene salvato né inviato</div>':''}
     <div class="seg"><button aria-current="${S.vista==='cal'}" onclick="vai('cal')">Calendario</button><button aria-current="${S.vista==='miei'||S.vista==='incassi'}" onclick="vai('miei')">I miei turni</button>${(S.squadre||[]).length||S.vista==='squadre'?`<button aria-current="${S.vista==='squadre'}" onclick="vai('squadre')">Squadre</button>`:''}${S.chatOk?`<button aria-current="${S.vista==='messaggi'}" onclick="vai('messaggi')">Fay Chat<span class="badge" id="nonLetti" ${S.nonLetti?'':'hidden'}>${S.nonLetti||''}</span></button>`:''}<button aria-current="${S.vista==='profilo'}" onclick="vai('profilo')">Profilo</button></div>
     <div class="corsia"></div></header><main id="main"></main>`;
   S.vista==='incassi' ? vistaIncassi() : S.vista==='miei' ? vistaTurni() : S.vista==='profilo' ? vistaProfilo() : S.vista==='squadre' ? vistaSquadre() : S.vista==='messaggi' ? vistaMessaggi() : vistaCal();
@@ -884,7 +933,7 @@ async function inviaIncassi(){
   const { error } = await rpcIo('inc_salva', { p_turno:S.incTurno, p_cash:cash, p_pos:pos, p_perc:perc,
     p_perc_metodo:metodoDi(document.getElementById('perc')), p_spese:spese, p_compensi:compensi });
   if(error){ b.disabled=false; b.textContent='Invia report'; return toast(error.message||'Non inviato, riprova.',true); }
-  toast('Report inviato agli organizzatori ✓');
+  toast(S.anteprima ? 'Anteprima: report finto, non è arrivato a nessuno ✓' : 'Report inviato agli organizzatori ✓');
   await ricarica(); chiudiIncassi();
 }
 
