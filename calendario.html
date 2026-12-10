@@ -124,6 +124,17 @@ main{max-width:640px;margin:0 auto;padding:16px}
 .inc .st3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .inc .st3 label{display:flex;flex-direction:column;gap:3px;font-size:.8rem;color:var(--muted);font-weight:600}
 .inc .st3 input{text-align:right;font-variant-numeric:tabular-nums}
+/* cambio carta: si segna con + nel momento in cui si fa (resta salvato con l'ora) */
+.inc .cambi{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}
+.inc .cambi .cl{font-weight:600;font-size:.92rem}
+.inc .cambi .cn2{min-width:2.2em;text-align:center;font:700 1.15rem var(--fc);font-variant-numeric:tabular-nums}
+.inc .cambi button{border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 12px;font-weight:600;font:inherit}
+.inc .cambi button.piu{background:var(--ink);color:#fff;border-color:var(--ink)}
+.inc .cambi button:disabled{opacity:.5}
+.inc .ore-c{color:var(--muted);font-size:.82rem;margin-top:4px}
+.inc .tstp{display:flex;justify-content:space-between;margin-top:8px;font-weight:700;font-variant-numeric:tabular-nums}
+.inc .tstp.neg{color:var(--red)}
+.inc .tstp.tutte{border-top:2px solid var(--ink);padding-top:8px;margin-top:12px}
 #metPop{position:absolute;z-index:30;top:calc(100% - 18px);right:0;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:10px;width:230px}
 #metPop p{margin:0 0 8px;font-size:.85rem;font-weight:600;color:var(--muted)}
 #metPop div{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -303,14 +314,15 @@ function avvioAnteprima(){
   ].map(t=>({ ...t, visibile:true, colore:null, pubblicato:true, annullato:false, fotografi:2, stampatori:1,
               indirizzo:null, mia_risposta:'si', mio_cand:false, candidati:[] }));
   // primo turno da compilare, secondo con un report già inviato, terzo nel futuro (lì il tasto non c'è ancora)
-  // stampe: il primo turno ha 2 postazioni vuote, il secondo 3 già compilate
-  const post=(n,v)=>Array.from({length:n},(_,i)=>({ postazione_id:'ant-post-'+(i+1), nome:'Postazione '+(i+1), ...(v?v[i]:{}) }));
+  // stampe: il primo turno ha 2 postazioni vuote, il secondo 3 già compilate (nomi come nella scheda Postazioni: A1, A2, A3)
+  const post=(n,v)=>Array.from({length:n},(_,i)=>({ postazione_id:'ant-post-'+(i+1), nome:'A'+(i+1), iniziali:null, finali:null, cambi_carta:null, stampe_rotolo:180, cambi_ore:[], ...(v?v[i]:{}) }));
+  const ora=(h,m)=>{ const d=new Date(); d.setHours(h,m,0,0); return d.toISOString(); };
   const rep={
     'ant-1':{ incasso:null, spese:[], comp:{}, stampe:post(2) },
     'ant-2':{ incasso:{ cash:320, pos:180.5, percentuale_piscina:50, perc_metodo:'contanti', inviato_il:new Date(Date.now()-3600e3).toISOString() },
               spese:[{ descrizione:'Bar', importo:12.5, metodo:'contanti' }],
               comp:{ 'ant-2-0':{ importo:60, nota:'', metodo:'contanti' }, 'ant-2-1':{ importo:60, nota:'macchina', metodo:'banca' } },
-              stampe:post(3,[{ iniziali:1200, finali:1385, cambi_carta:0 }, { iniziali:640, finali:902, cambi_carta:1 }, { iniziali:3010, finali:3118, cambi_carta:0 }]) }
+              stampe:post(3,[{ iniziali:150, finali:40, cambi_carta:0 }, { iniziali:95, finali:120, cambi_carta:1, cambi_ore:[ora(10,40)] }, { iniziali:170, finali:12, cambi_carta:2, cambi_ore:[ora(9,55),ora(11,30)] }]) }
   };
   const ok=d=>Promise.resolve({ data:d, error:null });
   const no=()=>Promise.resolve({ data:null, error:{ message:'Anteprima: qui non si salva niente.' } });
@@ -330,8 +342,13 @@ function avvioAnteprima(){
         return ok({ ok:true }); }
       case 'inc_stampe': { const r=rep[a.p_turno]; return r ? ok(JSON.parse(JSON.stringify(r.stampe))) : no(); }
       case 'inc_stampe_salva': { const r=rep[a.p_turno]; if(!r) return no();
-        r.stampe=r.stampe.map(x=>{ const n=(a.p_stampe||[]).find(y=>y.postazione_id===x.postazione_id)||{}; return { postazione_id:x.postazione_id, nome:x.nome, iniziali:n.iniziali??null, finali:n.finali??null, cambi_carta:n.cambi_carta??null }; });
+        r.stampe=r.stampe.map(x=>{ const n=(a.p_stampe||[]).find(y=>y.postazione_id===x.postazione_id); if(!n) return x;
+          const cam=n.cambi_carta??null; return { ...x, iniziali:n.iniziali??null, finali:n.finali??null, cambi_carta:cam, cambi_ore:x.cambi_ore.slice(0, Math.max(cam||0, 0)) }; });
         return ok({ ok:true }); }
+      case 'inc_cambio': { const r=rep[a.p_turno], x=r && r.stampe.find(y=>y.postazione_id===a.p_postazione); if(!x) return no();
+        if(a.p_delta>0){ x.cambi_carta=(x.cambi_carta||0)+1; x.cambi_ore=[...x.cambi_ore, new Date().toISOString()]; }
+        else if(x.cambi_carta>0){ x.cambi_carta--; x.cambi_ore=x.cambi_ore.slice(0,-1); }
+        return ok({ cambi_carta:x.cambi_carta||0, cambi_ore:x.cambi_ore }); }
       case 'profilo': return ok({ nome:IO.nome, telefono:'', email:'', ruolo:'S', auto:false });
       default: return no();
     } } };
@@ -806,7 +823,8 @@ function bloccoIncassi(t){
   const x=S.incMiei?.[t.id]; if(!x || !inSquadra(t)) return '';
   const quando=d=>new Date(d).toLocaleString('it-IT',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
   return `<div class="incbox">${x.inviato_il?`<p class="ok">✓ Incassi inviati (${quando(x.inviato_il)})</p>`:''}
-    <button class="${x.inviato_il?'btnsec':'btnpri'}" style="margin-top:0" onclick="apriIncassi('${t.id}')">${x.inviato_il?'Correggi incassi':'💶 Inserisci incassi'}</button></div>`;
+    <button class="${x.inviato_il?'btnsec':'btnpri'}" style="margin-top:0" onclick="apriIncassi('${t.id}')">${x.inviato_il?'Correggi incassi':'💶 Inserisci incassi'}</button>
+    ${t.data===oggiStr() && (S.sess||S.anteprima)?`<button class="btnsec" onclick="apriIncassi('${t.id}','stampe')">🧻 Segna un cambio carta</button>`:''}</div>`;
 }
 
 // ================= INCASSI DEL TURNO =================
@@ -817,9 +835,9 @@ function eur(n){ return (n||0).toLocaleString('it-IT',{style:'currency',currency
 function mostraN(n){ return n==null ? '' : String(n).replace('.',','); }
 function numE(v){ v=String(v||'').trim().replace(/\s|€/g,''); if(!v) return null; if(v.includes(',')) v=v.replace(/\./g,'').replace(',','.'); const n=Number(v); return isNaN(n)?NaN:Math.round(n*100)/100; }
 function v0(x){ const n=numE(x); return (n==null||isNaN(n)) ? 0 : n; }
-function apriIncassi(id){
+function apriIncassi(id, vai){
   document.querySelectorAll('.velo.dett').forEach(x=>x.remove()); S.giorno=null;
-  S.incTurno=id; S.incDati=null; S.vista='incassi'; disegna(); window.scrollTo(0,0);
+  S.incTurno=id; S.incDati=null; S.incVai=vai||null; S.vista='incassi'; disegna(); window.scrollTo(0,0);
 }
 function chiudiIncassi(){ chiudiPopMetodo(); S.incTurno=null; S.incDati=null; vai('miei'); }
 async function vistaIncassi(){
@@ -847,15 +865,26 @@ async function vistaIncassi(){
       <label class="riga"><span>POS</span><input class="euro" id="pos" inputmode="decimal" placeholder="0,00" value="${mostraN(i.pos)}" oninput="totIncassi()"></label>
       <div class="tot"><span>Totale incasso</span><span id="tot"></span></div>
     </div>
-    ${D.stampe ? `<div class="box" id="stampe"><h2>Stampe</h2>
-      ${D.stampe.map(x=>`<div class="post" data-pid="${esc(x.postazione_id||'')}">
-        <b>${esc(x.nome)}</b>
-        <div class="st3">
+    ${D.stampe ? `<div class="box" id="stampe" oninput="totStampe()"><h2>Stampe</h2>
+      ${D.stampe.map((x,k)=>`<div class="post" data-pid="${esc(x.postazione_id||'')}" data-k="${k}">
+        <b>${esc(nomePost(x.nome))}</b>
+        ${conCambi(x) ? `<div class="st3" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+          <label>Stampe iniziali<input class="si0" inputmode="numeric" placeholder="0" value="${x.iniziali??''}"></label>
+          <label>Stampe finali<input class="sf" inputmode="numeric" placeholder="0" value="${x.finali??''}"></label>
+        </div>
+        <div class="cambi"><span class="cl">Cambi carta</span>
+          <button type="button" class="meno" aria-label="Togli un cambio carta segnato per sbaglio" onclick="cambioCarta(${k},-1)">−</button>
+          <span class="cn2">${x.cambi_carta||0}</span>
+          <button type="button" class="piu" onclick="cambioCarta(${k},1)">+ Cambio carta</button></div>
+        <div class="ore-c">${testoOreCambi(x)}</div>`
+        : `<div class="st3">
           <label>Stampe iniziali<input class="si0" inputmode="numeric" placeholder="0" value="${x.iniziali??''}"></label>
           <label>Stampe finali<input class="sf" inputmode="numeric" placeholder="0" value="${x.finali??''}"></label>
           <label>Cambi carta<input class="sc" inputmode="numeric" placeholder="0" value="${x.cambi_carta??''}"></label>
-        </div></div>`).join('')}
-      <p class="nota">Scrivi i numeri che leggi sulla stampante di ogni postazione. Se non hai cambiato la carta lascia vuoto o 0.</p>
+        </div>`}
+        <div class="tstp"></div></div>`).join('')}
+      ${D.stampe.length>1?'<div class="tstp tutte" id="stTutte"></div>':''}
+      <p class="nota">Scrivi i numeri che leggi sulla stampante di ogni postazione.${D.stampe.some(conCambi)?' Ogni volta che cambi la carta tocca <b>+ Cambio carta</b> della sua postazione: si salva subito, anche prima di inviare il report.':' Se non hai cambiato la carta lascia vuoto o 0.'}</p>
     </div>` : D.stampeErr ? '<div class="box"><h2>Stampe</h2><p class="nota" style="margin:0">Non riesco a caricare le caselle delle stampe: esci e rientra prima di inviare.</p></div>' : ''}
     <div class="box"><h2>Uscite</h2>
       <div class="riga"><span>% sede</span>${campoUsc('id="perc" aria-label="% sede"', mostraN(i.percentuale_piscina), i.perc_metodo)}</div>
@@ -881,7 +910,53 @@ async function vistaIncassi(){
     <p class="nota">${i.inviato_il?'Ultimo invio: '+new Date(i.inviato_il).toLocaleString('it-IT',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+'. ':''}Il report arriva solo agli organizzatori. Puoi correggerlo e rimandarlo fino a ${scade} compreso. Scrivi solo i numeri, per esempio 120 o 12,50.</p>
   </div>`;
   (D.spese||[]).forEach(x=>aggiungiSpesa(x.descrizione, mostraN(x.importo), x.metodo));
-  totIncassi();
+  totIncassi(); totStampe();
+  if(S.incVai==='stampe'){ S.incVai=null; const s=document.getElementById('stampe'); if(s) s.scrollIntoView({block:'start'}); }
+}
+// ---- stampe: nome della postazione, totale, cambi carta ----
+// "A1" → "Postazione A1" (se il nome comincia già con "Postazione" resta com'è)
+function nomePost(n){ n=String(n||''); return /^(postazione|stampante)\b/i.test(n) ? n : 'Postazione '+n; }
+// con sql-incassi-cambi-carta.sql ogni riga porta "stampe per rotolo": allora i cambi si segnano col tasto, altrimenti si scrivono
+function conCambi(x){ return !!x && x.stampe_rotolo!=null; }
+function testoOreCambi(x){
+  const o=(x.cambi_ore||[]).map(d=>new Date(d).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'}));
+  const n=x.cambi_carta||0, r=x.stampe_rotolo||180;
+  if(!n) return 'Nessun cambio carta. Un cambio = '+r+' stampe.';
+  return (o.length?'Segnati alle '+o.join(', ')+(n>o.length?' (+'+(n-o.length)+' senza ora)':'')+'. ':'')+n+' × '+r+' = '+(n*r)+' stampe in più.';
+}
+function interoStp(v){ v=String(v||'').trim().replace(/[\s.]/g,''); if(!v) return null; return /^\d+$/.test(v) ? Number(v) : NaN; }
+// totale di una postazione = iniziali − finali + cambi carta × stampe per rotolo
+function totStampe(){
+  const D=S.incDati; if(!D || !D.stampe) return;
+  let tutte=0, tutteOk=true;
+  document.querySelectorAll('#stampe .post').forEach(r=>{
+    const x=D.stampe[+r.dataset.k], o=r.querySelector('.tstp'); if(!x || !o) return;
+    const ini=interoStp(r.querySelector('.si0').value), fin=interoStp(r.querySelector('.sf').value);
+    const sc=r.querySelector('.sc'), cam=sc ? interoStp(sc.value) : (x.cambi_carta||0);
+    const rot=x.stampe_rotolo||180;
+    o.classList.remove('neg');
+    if(ini==null || fin==null || [ini,fin,cam].some(Number.isNaN)){ o.innerHTML=''; tutteOk=false; return; }
+    const t=ini-fin+(cam||0)*rot; tutte+=t;
+    o.innerHTML=`<span>Totale stampe</span><span>${t.toLocaleString('it-IT')}</span>`;
+    if(t<0){ o.classList.add('neg'); o.innerHTML=`<span>⚠ Viene un numero negativo: controlla iniziali, finali e cambi carta</span><span>${t.toLocaleString('it-IT')}</span>`; }
+  });
+  const T=document.getElementById('stTutte');
+  if(T) T.innerHTML = tutteOk ? `<span>Totale stampe di tutte le postazioni</span><span>${tutte.toLocaleString('it-IT')}</span>` : '';
+}
+// + / − cambio carta: si salva subito nel database, con l'ora
+async function cambioCarta(k, delta){
+  const D=S.incDati, x=D && D.stampe && D.stampe[k]; if(!x) return;
+  if(delta<0 && !(x.cambi_carta>0)) return;
+  if(delta<0 && !confirm('Togliere l\'ultimo cambio carta di '+nomePost(x.nome)+'?')) return;
+  const r=document.querySelector(`#stampe .post[data-k="${k}"]`), bb=r?[...r.querySelectorAll('.cambi button')]:[];
+  bb.forEach(b=>b.disabled=true);
+  const { data, error } = await rpcIo('inc_cambio', { p_turno:S.incTurno, p_postazione:x.postazione_id||null, p_delta:delta });
+  bb.forEach(b=>b.disabled=false);
+  if(error) return toast(error.message||'Cambio carta non salvato, riprova.',true);
+  x.cambi_carta=data.cambi_carta; x.cambi_ore=data.cambi_ore||[];
+  if(r){ r.querySelector('.cn2').textContent=x.cambi_carta||0; r.querySelector('.ore-c').textContent=testoOreCambi(x); }
+  totStampe();
+  toast(delta>0 ? 'Cambio carta segnato ✓ ('+nomePost(x.nome)+')' : 'Cambio carta tolto');
 }
 // ---- contanti o banca: ogni uscita ha il suo modo di pagamento ----
 // toccando la casella di un importo si apre una finestrella con "Contanti" / "Banca"; sotto la casella resta scritto cosa si è scelto
@@ -960,10 +1035,11 @@ async function inviaIncassi(){
   let stampe=null;
   if(S.incDati && S.incDati.stampe){
     stampe=[];
-    const intero=v=>{ v=String(v||'').trim().replace(/[\s.]/g,''); if(!v) return null; return /^\d+$/.test(v) ? Number(v) : NaN; };
+    const intero=interoStp;
     for(const r of document.querySelectorAll('#stampe .post')){
-      const nome=r.querySelector('b').textContent;
-      const x={ postazione_id:r.dataset.pid||null, iniziali:intero(r.querySelector('.si0').value), finali:intero(r.querySelector('.sf').value), cambi_carta:intero(r.querySelector('.sc').value) };
+      const nome=r.querySelector('b').textContent, sc=r.querySelector('.sc'), d=S.incDati.stampe[+r.dataset.k]||{};
+      // con il tasto "+ Cambio carta" il numero è quello già salvato (si rimanda uguale)
+      const x={ postazione_id:r.dataset.pid||null, iniziali:intero(r.querySelector('.si0').value), finali:intero(r.querySelector('.sf').value), cambi_carta:sc ? intero(sc.value) : (d.cambi_carta??null) };
       if([x.iniziali,x.finali,x.cambi_carta].some(Number.isNaN)) return toast('Controlla le stampe di '+nome+': scrivi solo numeri interi.',true);
       if((x.iniziali??0)>10000000 || (x.finali??0)>10000000 || (x.cambi_carta??0)>1000) return toast('Controlla le stampe di '+nome+'.',true);
       stampe.push(x);
