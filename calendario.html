@@ -953,7 +953,7 @@ function totStampe(){
   const T=document.getElementById('stTutte');
   if(T) T.innerHTML = tutteOk ? `<span>Totale stampe di tutte le postazioni</span><span>${tutte.toLocaleString('it-IT')}</span>` : '';
 }
-// ---- numeri di Fay Live: QR del Report giornata (Fay Live → Report giornata → «📱 QR per Frame Turni») ----
+// ---- numeri di Fay Live: QR del Report giornata (Fay Live → Report giornata → «📱 QR per scheda incassi») ----
 // Testo: FAYLIVE1;d=AAAA-MM-GG;st=..;om=..;sc=..;fi=..;ve=..;pr=..;t=AAAA-MM-GGTHH:MM;s=<sede>
 // (stesso formato di testoQrFrameTurni() in Fay-live/pc.html e di tp_pub_inc_fay_salva nel database)
 function leggiTestoFay(t){
@@ -966,7 +966,7 @@ function leggiTestoFay(t){
 function htmlFay(D){
   const f=D.fay, oraDi=d=>d?new Date(d).toLocaleString('it-IT',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
   if(!f) return `<h2>Fay Live</h2>
-    <p class="nota" style="margin:0 0 10px">A fine servizio, sul PC di Fay Live apri <b>Report giornata</b> → <b>📱 QR per Frame Turni</b> e inquadralo da qui.</p>
+    <p class="nota" style="margin:0 0 10px">A fine servizio, sul PC di Fay Live apri <b>Report giornata</b> → <b>📱 QR per scheda incassi</b> e inquadralo da qui.</p>
     <button type="button" class="btnpri" style="margin-top:0" onclick="apriLettoreQr()">📷 Leggi QR di Fay Live</button>`;
   const altroGiorno = f.data_fay && D.data && f.data_fay!==D.data;
   return `<h2>Fay Live</h2>

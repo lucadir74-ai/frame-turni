@@ -3,7 +3,7 @@
 -- Serve dopo sql-incassi-stampe.sql e sql-incassi-cambi-carta.sql.
 --
 -- Cosa cambia:
---  · nel Report giornata di Fay Live c'è «📱 QR per Frame Turni» con i totali della giornata
+--  · nel Report giornata di Fay Live c'è «📱 QR per scheda incassi» con i totali della giornata
 --    (stampe, omaggi, scarti, file, vendute, prezzo);
 --  · lo stampatore lo legge dal telefono nella schermata Incassi del turno: i numeri si salvano subito sul turno
 --    (una lettura per turno: quella nuova sostituisce la vecchia);
