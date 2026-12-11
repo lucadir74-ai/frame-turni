@@ -894,6 +894,8 @@ async function vistaIncassi(){
         <div class="tstp"></div></div>`).join('')}
       ${D.stampe.length>1?'<div class="tstp tutte" id="stTutte"></div>':''}
       <p class="nota">Scrivi i numeri che leggi sulla stampante di ogni postazione.${D.stampe.some(conCambi)?' Ogni volta che cambi la carta tocca <b>+ Cambio carta</b> della sua postazione: si salva subito, anche prima di inviare il report.':' Se non hai cambiato la carta lascia vuoto o 0.'}</p>
+      <button type="button" class="btnsec" id="salvaStp" onclick="salvaSoloStampe()">💾 Salva stampe</button>
+      <p class="nota" id="salvaStpNota" style="margin-bottom:0">Salva le stampe (per esempio le iniziali a inizio turno) senza inviare il report: gli incassi li mandi a fine turno.</p>
     </div>` : D.stampeErr ? '<div class="box"><h2>Stampe</h2><p class="nota" style="margin:0">Non riesco a caricare le caselle delle stampe: esci e rientra prima di inviare.</p></div>' : ''}
     ${D.fayOk ? `<div class="box" id="fayBox">${htmlFay(D)}</div>` : ''}
     <div class="box"><h2>Uscite</h2>
@@ -1124,6 +1126,36 @@ function totIncassi(){
   set('r-inc',eur(inc)); set('r-perc','− '+eur(perc)); set('r-spese','− '+eur(spese)); set('r-comp','− '+eur(comp)); set('r-netto',eur(inc-perc-spese-comp));
   set('r-banca',eur(banca)); set('r-pos',eur(v0(val('pos'))));
 }
+// stampe per postazione dalle caselle: solo numeri interi (vuoto = non scritto).
+// null = il turno non ha la sezione stampe; false = c'è un numero sbagliato (avviso già mostrato)
+function raccogliStampe(){
+  if(!(S.incDati && S.incDati.stampe)) return null;
+  const stampe=[];
+  for(const r of document.querySelectorAll('#stampe .post')){
+    const nome=r.querySelector('b').textContent, sc=r.querySelector('.sc'), d=S.incDati.stampe[+r.dataset.k]||{};
+    // con il tasto "+ Cambio carta" il numero è quello già salvato (si rimanda uguale)
+    const x={ postazione_id:r.dataset.pid||null, iniziali:interoStp(r.querySelector('.si0').value), finali:interoStp(r.querySelector('.sf').value), cambi_carta:sc ? interoStp(sc.value) : (d.cambi_carta??null) };
+    if([x.iniziali,x.finali,x.cambi_carta].some(Number.isNaN)){ toast('Controlla le stampe di '+nome+': scrivi solo numeri interi.',true); return false; }
+    if((x.iniziali??0)>10000000 || (x.finali??0)>10000000 || (x.cambi_carta??0)>1000){ toast('Controlla le stampe di '+nome+'.',true); return false; }
+    stampe.push(x);
+  }
+  return stampe;
+}
+// 11 dic: «💾 Salva stampe» salva SOLO le stampe (per es. le iniziali a inizio turno), senza inviare il report
+// e senza chiedere contanti/POS. Usa la stessa funzione del database che usa «Invia report» per le stampe.
+async function salvaSoloStampe(){
+  const stampe=raccogliStampe();
+  if(!stampe) return;
+  const b=document.getElementById('salvaStp'); b.disabled=true; b.textContent='Salvo…';
+  const { error } = await rpcIo('inc_stampe_salva', { p_turno:S.incTurno, p_stampe:stampe });
+  b.disabled=false; b.textContent='💾 Salva stampe';
+  if(error) return toast(error.message||'Stampe non salvate, riprova.',true);
+  // si ricordano anche qui, così se la schermata si ridisegna i numeri restano quelli salvati
+  stampe.forEach((x,k)=>{ const d=S.incDati.stampe[k]; if(d){ d.iniziali=x.iniziali; d.finali=x.finali; if(!conCambi(d)) d.cambi_carta=x.cambi_carta; } });
+  const n=document.getElementById('salvaStpNota');
+  if(n) n.textContent='Stampe salvate alle '+new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})+'. Il report non è ancora inviato: gli incassi li mandi a fine turno.';
+  toast(S.anteprima ? 'Anteprima: stampe salvate per finta ✓' : 'Stampe salvate ✓ (il report non è inviato)');
+}
 async function inviaIncassi(){
   const val=id=>document.getElementById(id).value;
   const cash=numE(val('cash')), pos=numE(val('pos')), perc=numE(val('perc'));
@@ -1143,20 +1175,8 @@ async function inviaIncassi(){
     if(Number.isNaN(v) || (v!=null && v<0)) return toast('Controlla il compenso di '+r.querySelector('b').textContent+'.',true);
     compensi.push({ assegnazione_id:r.dataset.id, importo:v, nota:n, metodo:metodoDi(r.querySelector('.ci')) });
   }
-  // stampe per postazione: solo numeri interi (vuoto = non scritto)
-  let stampe=null;
-  if(S.incDati && S.incDati.stampe){
-    stampe=[];
-    const intero=interoStp;
-    for(const r of document.querySelectorAll('#stampe .post')){
-      const nome=r.querySelector('b').textContent, sc=r.querySelector('.sc'), d=S.incDati.stampe[+r.dataset.k]||{};
-      // con il tasto "+ Cambio carta" il numero è quello già salvato (si rimanda uguale)
-      const x={ postazione_id:r.dataset.pid||null, iniziali:intero(r.querySelector('.si0').value), finali:intero(r.querySelector('.sf').value), cambi_carta:sc ? intero(sc.value) : (d.cambi_carta??null) };
-      if([x.iniziali,x.finali,x.cambi_carta].some(Number.isNaN)) return toast('Controlla le stampe di '+nome+': scrivi solo numeri interi.',true);
-      if((x.iniziali??0)>10000000 || (x.finali??0)>10000000 || (x.cambi_carta??0)>1000) return toast('Controlla le stampe di '+nome+'.',true);
-      stampe.push(x);
-    }
-  }
+  const stampe=raccogliStampe();
+  if(stampe===false) return;
   chiudiPopMetodo();
   const b=document.getElementById('salvaInc'); b.disabled=true; b.textContent='Invio…';
   // prima le stampe, poi gli incassi: così "inviato" vuol dire che è arrivato tutto
