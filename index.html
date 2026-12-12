@@ -2083,12 +2083,12 @@ function disegnaRiepilogo(){
     ${righe.map(r=>`<tr><td>${esc(r.nome)}</td><td>${r.ass}</td><td>${r.pres}</td><td>${r.ass_||''}</td><td>${r.giorni.size}</td><td>${fmtOre(r.ore)}</td></tr>`).join('')}
     </tbody><tfoot><tr><td>Totale</td><td>${tot.ass}</td><td>${tot.pres}</td><td>${tot.ass_||''}</td><td></td><td>${fmtOre(tot.ore)}</td></tr></tfoot></table></div>
     <p class="note">Presenze, giorni e ore contano solo i turni con le presenze confermate. I turni annullati non contano.</p>
-    <div class="azioni"><button type="button" class="btn pri" onclick="pdfRiepilogo()">📄 Esporta PDF</button></div>`
+    <div class="azioni"><button type="button" class="btn pri" onclick="pdfRiepilogo('pdf')">📄 Esporta PDF</button><button type="button" class="btn" onclick="pdfRiepilogo('stampa')">🖨️ Stampa</button></div>`
     :'<div class="vuoto">Nessuna assegnazione nel periodo scelto.</div>'}`;
 }
 // PDF del riepilogo: tabella dei totali + il dettaglio dei turni di ogni collaboratore.
-// Si apre una pagina pronta per la stampa: nella finestra di stampa si sceglie "Salva come PDF".
-function pdfRiepilogo(){
+// «Esporta PDF» scarica il file; «Stampa» apre la pagina e la finestra di stampa.
+function pdfRiepilogo(modo){
   const R=S.riep; if(!R||!R.dati) return;
   const {turni,ass}=R.dati, tById=id=>turni.find(x=>x.id===id);
   const fmtD=d=>{ const [y,m,g]=d.split('-').map(Number); return new Date(y,m-1,g).toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short',year:'numeric'}); };
@@ -2128,10 +2128,8 @@ ${pers.map(r=>`<tr><td>${esc(r.nome)}</td><td>${r.ass}</td><td>${r.pres}</td><td
 <p class="note">Presenze, giorni e ore contano solo i turni con le presenze confermate. I turni annullati non contano.</p>
 <h2>Dettaglio dei turni</h2>${dett}
 <p class="note">Frame About You · Turni · creato il ${esc(new Date().toLocaleDateString('it-IT'))}</p>
-<script>window.onload=()=>setTimeout(()=>window.print(),300)<\/script></body></html>`;
-  const w=window.open('','_blank');
-  if(!w){ toast('Il browser ha bloccato la finestra: consenti i popup per questo sito.',true); return; }
-  w.document.open(); w.document.write(html); w.document.close();
+</body></html>`;
+  apriReport(html,'Riepilogo turni '+R.da+' - '+R.a,modo);
 }
 
 async function pubblicaMese(){
@@ -2345,7 +2343,7 @@ function disegnaIncassiRep(){
     <div class="forte"><span>Margine con POS</span><b>${eur(tot.margine)}</b></div>
     ${S.irep.stampeOk && rr.some(r=>totStpTurno(r)!=null)?`<div><span>🖨 Stampe</span><b>${rr.reduce((s,r)=>s+(totStpTurno(r)||0),0).toLocaleString('it-IT')}</b></div>`:''}</div>`;
   if(mancano.length) h+=`<div class="attese"><b>Report non ancora inviati (${mancano.length})</b><ul class="avvisi" style="color:var(--ink)">${mancano.map(r=>`<li>${esc(titoloRep(r))}, ${nomeGiorno(r.t.data)} ${hm(r.t.ora_inizio)}–${hm(r.t.ora_fine)} · ${esc(r.sq.filter(x=>x.a.ruolo==='S').map(x=>x.c?.nome||'?').join(', ')||'nessuno stampatore')}</li>`).join('')}</ul></div>`;
-  h+='<div class="azioni" style="margin:0 0 6px"><button type="button" class="btn pri" onclick="pdfIncassiRep()">📄 Esporta PDF</button></div>';
+  h+='<div class="azioni" style="margin:0 0 6px"><button type="button" class="btn pri" onclick="pdfIncassiRep(\'pdf\')">📄 Esporta PDF</button><button type="button" class="btn" onclick="pdfIncassiRep(\'stampa\')">🖨️ Stampa</button></div>';
   // per giorno → evento → turno
   [...new Set(rr.map(r=>r.t.data))].forEach(d=>{
     const g=rr.filter(r=>r.t.data===d), gt=sommaInc(g);
@@ -2518,7 +2516,7 @@ function formIncassiOrg(id){
   }, 'Salva');
   const f=document.getElementById('df'); f.addEventListener('input', calcIncOrg); calcIncOrg();
 }
-function pdfIncassiRep(){
+function pdfIncassiRep(modo){
   const R=S.irep; if(!R||!R.dati) return;
   const rr=righeIncassi(); if(!rr.length){ toast('Niente da esportare.',true); return; }
   const tot=sommaInc(rr), ps=perSedeInc(rr), pc=perCollabInc(rr);
@@ -2559,10 +2557,69 @@ ${ps.map(v=>`<tr><td>${esc(v.nome)}</td><td>${v.turni}</td><td>${v.inviati}</td>
 ${pc.map(v=>`<tr><td>${esc(v.nome)}</td><td>${v.turni}</td><td>${eur(v.imp)}</td><td class="sx">${esc(v.note.join(' · '))}</td></tr>`).join('')}
 </tbody><tfoot><tr><td>Totale</td><td></td><td>${eur(pc.reduce((s,v)=>s+v.imp,0))}</td><td></td></tr></tfoot></table>
 <p class="note">Contanti che restano = contanti − uscite pagate in contanti. Le uscite segnate (banca) non toccano i contanti. Il POS arriva sul conto. I turni annullati non contano. Frame About You · creato il ${esc(new Date().toLocaleDateString('it-IT'))}</p>
-<script>window.onload=()=>setTimeout(()=>window.print(),300)<\/script></body></html>`;
+</body></html>`;
+  apriReport(html,'Report incassi '+R.da+' - '+R.a,modo);
+}
+
+// ---------- REPORT: PDF da scaricare oppure stampa ----------
+// modo 'stampa': apre la pagina e la finestra di stampa.
+// modo 'pdf': impagina la stessa pagina in una cornice nascosta e scarica un vero file .pdf (A4).
+const FONT_REPORT='<link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700&display=swap" rel="stylesheet">';
+const LIB_PDF=['https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js','https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js'];
+function apriReport(html,nome,modo){
+  html=html.replace('</head>',FONT_REPORT+'</head>');
+  if(modo!=='stampa') return creaPdf(html,nome);
   const w=window.open('','_blank');
   if(!w){ toast('Il browser ha bloccato la finestra: consenti i popup per questo sito.',true); return; }
-  w.document.open(); w.document.write(html); w.document.close();
+  w.document.open(); w.document.write(html.replace('</body>','<script>window.onload=()=>setTimeout(()=>window.print(),400)<\/script></body>')); w.document.close();
+}
+async function creaPdf(html,nome){
+  if(creaPdf.busy) return; creaPdf.busy=true;
+  toast('Preparo il PDF…');
+  const f=document.createElement('iframe');
+  f.setAttribute('aria-hidden','true'); f.tabIndex=-1;
+  f.style.cssText='position:fixed;left:-12000px;top:0;width:820px;height:1200px;border:0';
+  f.srcdoc=html.replace('</head>',LIB_PDF.map(u=>'<script src="'+u+'"><\/script>').join('')+'</head>');
+  try{
+    await new Promise((ok,ko)=>{ f.onload=ok; f.onerror=ko; setTimeout(()=>ko(new Error('tempo scaduto')),30000); document.body.appendChild(f); });
+    const w=f.contentWindow, d=f.contentDocument;
+    if(!w.html2canvas||!w.jspdf) throw new Error('librerie non caricate');
+    if(d.fonts&&d.fonts.ready) await d.fonts.ready;
+    const pdf=new w.jspdf.jsPDF({unit:'mm',format:'a4',orientation:'portrait'});
+    const M=12, W=210-2*M, H=297-2*M, SC=2;
+    const blocchi=[...d.body.children].filter(el=>el.tagName!=='SCRIPT'&&el.getBoundingClientRect().height>0);
+    let y=0, mbPrec=0;
+    for(let i=0;i<blocchi.length;i++){
+      const el=blocchi[i], r=el.getBoundingClientRect(), mm=W/r.width, cs=w.getComputedStyle(el);
+      const gap=y>0?Math.max(parseFloat(cs.marginTop)||0,mbPrec)*mm:0, h=r.height*mm;
+      // un titolo non resta da solo in fondo alla pagina: deve starci anche un pezzo di quel che segue
+      const segue=/^H[1-3]$/.test(el.tagName)&&blocchi[i+1]?Math.min(blocchi[i+1].getBoundingClientRect().height*mm,30):0;
+      if(y>0&&y+gap+h+segue>H&&h<=H){ pdf.addPage(); y=0; } else y+=gap;
+      const c=await w.html2canvas(el,{scale:SC,backgroundColor:'#ffffff',logging:false,useCORS:true});
+      const pxMm=c.width/W; // pixel del disegno per mm
+      let sy=0;
+      while(sy<c.height){
+        if(y>=H-1){ pdf.addPage(); y=0; }
+        const sh=Math.min(c.height-sy,Math.floor((H-y)*pxMm));
+        const pz=document.createElement('canvas'); pz.width=c.width; pz.height=sh;
+        const g=pz.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,pz.width,sh); g.drawImage(c,0,sy,c.width,sh,0,0,c.width,sh);
+        pdf.addImage(pz.toDataURL('image/jpeg',0.92),'JPEG',M,M+y,W,sh/pxMm);
+        y+=sh/pxMm; sy+=sh;
+      }
+      mbPrec=parseFloat(cs.marginBottom)||0;
+    }
+    const tot=pdf.getNumberOfPages();
+    for(let p=1;p<=tot;p++){ pdf.setPage(p); pdf.setFontSize(8); pdf.setTextColor(140); pdf.text(p+' / '+tot,210-M,297-5,{align:'right'}); }
+    const blob=new Blob([await pdf.output('blob').arrayBuffer()],{type:'application/pdf'});
+    const file=nome.replace(/[\\/:*?"<>|]+/g,'-')+'.pdf';
+    const url=URL.createObjectURL(blob), a=document.createElement('a');
+    a.href=url; a.download=file; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+    toast('PDF scaricato: '+file);
+  }catch(e){
+    console.error(e);
+    toast('Non sono riuscito a creare il PDF ('+(e.message||e)+'). Puoi usare «Stampa» e scegliere «Salva come PDF».',true);
+  }finally{ f.remove(); creaPdf.busy=false; }
 }
 
 // ---------- INCASSI E LINK ----------
