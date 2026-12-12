@@ -2048,13 +2048,14 @@ function vistaRiepilogo(){
   if(!S.riep){ const [da,a]=limitiMese(S.mese); S.riep={da,a,sede:'tutte',dati:null}; }
   const R=S.riep;
   m.innerHTML=`<div class="barra" style="flex-wrap:wrap;gap:10px">
-    <label class="campo" style="margin:0"><span>Dal</span><input type="date" id="rDa" value="${R.da}"></label>
-    <label class="campo" style="margin:0"><span>Al</span><input type="date" id="rA" value="${R.a}"></label>
-    <label class="campo" style="margin:0"><span>Sede</span><select id="rSede"><option value="tutte">Tutte le sedi</option>${S.piscine.map(p=>`<option value="${p.id}" ${R.sede===p.id?'selected':''}>${esc(p.nome)}</option>`).join('')}</select></label>
+    <label class="campo" style="margin:0"><span>Dal</span><input type="date" id="rDa" value="${R.da}" onchange="caricaRiepilogo()"></label>
+    <label class="campo" style="margin:0"><span>Al</span><input type="date" id="rA" value="${R.a}" onchange="caricaRiepilogo()"></label>
+    <label class="campo" style="margin:0"><span>Sede</span><select id="rSede" onchange="caricaRiepilogo()"><option value="tutte">Tutte le sedi</option>${S.piscine.map(p=>`<option value="${p.id}" ${R.sede===p.id?'selected':''}>${esc(p.nome)}</option>`).join('')}</select></label>
     <button class="btn pri" style="align-self:end" onclick="caricaRiepilogo()">Mostra</button></div><div id="rOut"></div>`;
   if(R.dati) disegnaRiepilogo(); else caricaRiepilogo();
 }
-async function caricaRiepilogo(){
+function caricaRiepilogo(){ const R=S.riep; const n=R.n=(R.n||0)+1; return R.carico=caricaRiepilogo_(n).finally(()=>{ if(R.n===n) R.carico=null; }); }
+async function caricaRiepilogo_(n){
   const R=S.riep; R.da=document.getElementById('rDa').value; R.a=document.getElementById('rA').value; R.sede=document.getElementById('rSede').value;
   if(!R.da||!R.a||R.a<R.da){ toast('Controlla le date.',true); return; }
   let q=sb.from('tp_turni').select('*').gte('data',R.da).lte('data',R.a);
@@ -2062,7 +2063,8 @@ async function caricaRiepilogo(){
   const t=await q; if(errore(t.error)) return;
   let ass=[];
   if(t.data.length){ const r=await sb.from('tp_assegnazioni').select('*').in('turno_id',t.data.map(x=>x.id)); if(errore(r.error)) return; ass=r.data; }
-  R.dati={turni:t.data, ass}; disegnaRiepilogo();
+  if(R.n!==n) return;   // nel frattempo è stato cambiato un filtro
+  R.dati={turni:t.data, ass}; R.chiave=R.da+'|'+R.a+'|'+R.sede; disegnaRiepilogo();
 }
 function disegnaRiepilogo(){
   const {turni,ass}=S.riep.dati; const out=document.getElementById('rOut');
@@ -2088,8 +2090,13 @@ function disegnaRiepilogo(){
 }
 // PDF del riepilogo: tabella dei totali + il dettaglio dei turni di ogni collaboratore.
 // «Esporta PDF» scarica il file; «Stampa» apre la pagina e la finestra di stampa.
-function pdfRiepilogo(modo){
-  const R=S.riep; if(!R||!R.dati) return;
+async function pdfRiepilogo(modo){
+  const R=S.riep; if(!R) return;
+  // il report segue sempre i filtri scelti, anche se non si è toccato «Mostra»
+  const k=()=>['rDa','rA','rSede'].map(id=>document.getElementById(id)?.value).join('|');
+  if(R.carico) await R.carico;
+  if(!R.dati || k()!==R.chiave) await caricaRiepilogo();
+  if(!R.dati || k()!==R.chiave) return;
   const {turni,ass}=R.dati, tById=id=>turni.find(x=>x.id===id);
   const fmtD=d=>{ const [y,m,g]=d.split('-').map(Number); return new Date(y,m-1,g).toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short',year:'numeric'}); };
   const per={};
@@ -2194,9 +2201,9 @@ async function vistaIncassiRep(){
   if(S.tab!=='incassi') return;
   S.irepEv = ev.error ? (S.eventi||[]) : ev.data;
   m.innerHTML=`<div class="barra" style="flex-wrap:wrap;gap:10px">
-    <label class="campo" style="margin:0"><span>Dal</span><input type="date" id="iDa" value="${R.da}"></label>
-    <label class="campo" style="margin:0"><span>Al</span><input type="date" id="iA" value="${R.a}"></label>
-    <label class="campo" style="margin:0"><span>Evento</span><select id="iEv"><option value="tutti">Tutti gli eventi</option><option value="piscine" ${R.ev==='piscine'?'selected':''}>Solo piscine</option>${S.irepEv.map(e=>`<option value="${e.id}" ${R.ev===e.id?'selected':''}>${esc(nomeEvRep(e))}</option>`).join('')}</select></label>
+    <label class="campo" style="margin:0"><span>Dal</span><input type="date" id="iDa" value="${R.da}" onchange="caricaIncassiRep()"></label>
+    <label class="campo" style="margin:0"><span>Al</span><input type="date" id="iA" value="${R.a}" onchange="caricaIncassiRep()"></label>
+    <label class="campo" style="margin:0"><span>Evento</span><select id="iEv" onchange="caricaIncassiRep()"><option value="tutti">Tutti gli eventi</option><option value="piscine" ${R.ev==='piscine'?'selected':''}>Solo piscine</option>${S.irepEv.map(e=>`<option value="${e.id}" ${R.ev===e.id?'selected':''}>${esc(nomeEvRep(e))}</option>`).join('')}</select></label>
     <button class="btn pri" style="align-self:end" onclick="caricaIncassiRep()">Mostra</button>
     <a class="btn" style="align-self:end;margin-left:auto;text-decoration:none" href="calendario.html?anteprima=incassi" target="_blank" rel="noopener" title="Apre il calendario come lo vede uno stampatore, con turni inventati: non salva e non invia niente">👁 Anteprima stampatore</a></div><div id="iOut"></div>`;
   caricaIncassiRep();   // rilegge sempre: i report dei ragazzi arrivano in qualsiasi momento
@@ -2204,7 +2211,8 @@ async function vistaIncassiRep(){
 function nomeEvRep(e){ const p=piscinaById(e.piscina_id); return e.nome || p?.nome || 'Evento'; }
 // "Evento · Sede" quando l'evento ha un nome diverso dalla sede, altrimenti solo la sede
 function titoloRep(r){ const en=r.e?nomeEvRep(r.e):null; return en && en!==r.p.nome ? en+' · '+r.p.nome : r.p.nome; }
-async function caricaIncassiRep(){
+function caricaIncassiRep(){ const R=S.irep; const n=R.n=(R.n||0)+1; return R.carico=caricaIncassiRep_(n).finally(()=>{ if(R.n===n) R.carico=null; }); }
+async function caricaIncassiRep_(n){
   const R=S.irep; R.da=document.getElementById('iDa').value; R.a=document.getElementById('iA').value; R.ev=document.getElementById('iEv').value;
   if(!R.da||!R.a||R.a<R.da){ toast('Controlla le date.',true); return; }
   let q=sb.from('tp_turni').select('*').gte('data',R.da).lte('data',R.a).order('data').order('ora_inizio');
@@ -2230,7 +2238,8 @@ async function caricaIncassiRep(){
     R.cambiOk = R.stampeOk && !(await sb.from('tp_stampe').select('stampe_rotolo,cambi_ore').limit(1)).error;
     if(ass.length){ const k=await sb.from('tp_compensi').select('*').in('assegnazione_id',ass.map(x=>x.id)); if(errore(k.error)) return; comp=k.data; }
   }
-  R.dati={turni,ass,inc,spe,comp,sta,fay}; disegnaIncassiRep();
+  if(R.n!==n) return;   // nel frattempo è stato cambiato un filtro
+  R.dati={turni,ass,inc,spe,comp,sta,fay}; R.chiave=R.da+'|'+R.a+'|'+R.ev; disegnaIncassiRep();
 }
 // caselle stampe di un turno: postazioni dell'evento (per nome) + righe salvate di postazioni tolte dopo; se nessuna, una "Stampante".
 // Stessa regola della funzione tp_inc_stampe_lista nel database.
@@ -2516,8 +2525,13 @@ function formIncassiOrg(id){
   }, 'Salva');
   const f=document.getElementById('df'); f.addEventListener('input', calcIncOrg); calcIncOrg();
 }
-function pdfIncassiRep(modo){
-  const R=S.irep; if(!R||!R.dati) return;
+async function pdfIncassiRep(modo){
+  const R=S.irep; if(!R) return;
+  // il report segue sempre i filtri scelti, anche se non si è toccato «Mostra»
+  const k=()=>['iDa','iA','iEv'].map(id=>document.getElementById(id)?.value).join('|');
+  if(R.carico) await R.carico;
+  if(!R.dati || k()!==R.chiave) await caricaIncassiRep();
+  if(!R.dati || k()!==R.chiave) return;
   const rr=righeIncassi(); if(!rr.length){ toast('Niente da esportare.',true); return; }
   const tot=sommaInc(rr), ps=perSedeInc(rr), pc=perCollabInc(rr);
   const fmtD=d=>{ const [y,m,g]=d.split('-').map(Number); return new Date(y,m-1,g).toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short',year:'numeric'}); };
