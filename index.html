@@ -2297,7 +2297,7 @@ function htmlConfrontoFay(r){
   h+=`<div class="note" style="color:var(--ink)"><b>Confronto stampe:</b> `+(c.stp==null ? 'stampanti non complete (mancano iniziali o finali)'
     : `stampanti ${c.stp.toLocaleString('it-IT')} · Fay Live ${f.stampe.toLocaleString('it-IT')} → <b style="color:${coloreDiff(c.diffStampe)}">${c.diffStampe===0?'uguali ✓':segno(c.diffStampe)}</b>`)
     +` <span style="color:var(--muted)">(dentro le stampe di Fay: ${f.omaggi} omaggi e ${f.scarti} scarti)</span></div>`;
-  h+=`<div class="note" style="color:var(--ink)"><b>Confronto incasso:</b> `+(c.atteso==null ? 'prezzo non indicato nel QR'
+  h+=`<div class="note" style="color:var(--ink)"><b>Confronto incasso:</b> `+(c.atteso==null ? 'nessun prezzo impostato in Fay Live per questa sede (confronto non fatto)'
     : `${c.venduteStampe} stampe vendute × ${eur(c.prezzo)} = ${eur(c.atteso)} · contanti + POS ${c.dichiarato==null?'non ancora inviati':eur(c.dichiarato)+` → <b style="color:${coloreDiff(c.diffIncasso)}">${c.diffIncasso===0?'uguali ✓':(c.diffIncasso>0?'+':'')+eur(c.diffIncasso)}</b>`}`)
     +(f.file?` <span style="color:var(--muted)">(+ ${f.file} file venduti, non nel conto)</span>`:'')+`</div>`;
   return h;
