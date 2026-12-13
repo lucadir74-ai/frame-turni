@@ -3946,7 +3946,7 @@ function formPiscina(id){
     <label class="campo"><span>Referente e contatto</span><input name="contatto" value="${esc(p?.contatto)}"></label>
     <label class="campo"><span>Note</span><textarea name="note" rows="2">${esc(p?.note)}</textarea></label>
     <div class="due">
-      <label class="campo"><span>Prezzo foto stampata (€)</span><input name="prezzo_foto" inputmode="decimal" placeholder="es. 6,00" value="${esc(mostraOrg(p?.prezzo_foto))}"></label>
+      <label class="campo"><span>Prezzo foto stampata (€)</span><input name="prezzo_foto" inputmode="decimal" placeholder="es. 6,00" value="${esc(p ? mostraOrg(p.prezzo_foto) : '10')}"></label>
       <label class="campo"><span>Prezzo file digitale (€)</span><input name="prezzo_file" inputmode="decimal" placeholder="facoltativo" value="${esc(mostraOrg(p?.prezzo_file))}"></label>
     </div>
     <p class="note" style="margin:-4px 0 12px">Servono al «Confronto incasso» del report: stampe vendute di Fay Live × prezzo, da confrontare con contanti + POS. Vuoto = nessun confronto (o il prezzo del QR di Fay Live, se la sede ha i conti accesi lì).</p>
@@ -3960,7 +3960,8 @@ function formPiscina(id){
     const pf=numOrg(f.prezzo_foto.value), pfi=numOrg(f.prezzo_file.value);
     if([pf,pfi].some(v=>v!=null && (isNaN(v)||v<0||v>10000))){ toast('Controlla i prezzi: solo numeri, es. 6,00.',true); return false; }
     // i prezzi si mandano solo se scritti o se c'erano già: così prima di sql-prezzi-sede.sql la sede si salva come prima
-    const conPrezzi = pf!=null || pfi!=null || p?.prezzo_foto!=null || p?.prezzo_file!=null;
+    // sede nuova: i prezzi si mandano sempre, così una casella svuotata resta vuota (e non prende i 10 € di base del database)
+    const conPrezzi = !p || pf!=null || pfi!=null || p?.prezzo_foto!=null || p?.prezzo_file!=null;
     if(conPrezzi){ rec.prezzo_foto=pf; rec.prezzo_file=pfi; }
     const salva = x => p ? sb.from('tp_piscine').update(x).eq('id',p.id) : sb.from('tp_piscine').insert(x);
     let r = await salva(rec);
