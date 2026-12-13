@@ -241,6 +241,9 @@ body.tab-full .griglia.schermo thead th.nome{z-index:3}
 .ir-mod{margin-left:auto;font-size:.85rem;font-weight:600;color:var(--water);white-space:nowrap}
 .ir-sp{display:grid;grid-template-columns:1fr 8em auto;gap:8px;align-items:end;margin-bottom:6px}
 .ir-sp input{min-width:0}
+.ir-cx{display:grid;grid-template-columns:minmax(0,1.2fr) 8em minmax(0,1fr) auto;gap:8px;align-items:end;margin-bottom:6px}
+.ir-cx input{min-width:0}
+@media (max-width:560px){ .ir-cx{grid-template-columns:minmax(0,1fr) 8em auto} .ir-cx label:nth-child(3){grid-column:1/3;grid-row:2} }
 /* uscite in contanti o con banca */
 #dlg .uw{display:flex;flex-direction:column;gap:2px;position:relative;min-width:0}
 #dlg .met{align-self:flex-end;border:0;background:none;padding:0 2px;font:600 .78rem var(--fc);color:var(--ok);cursor:pointer;white-space:nowrap}
@@ -704,7 +707,7 @@ async function caricaMese(){
   const ev = await sb.from('tp_eventi').select('*').lte('data_inizio',a).gte('data_fine',da);
   if(errore(ev.error)) return;
   S.eventi=ev.data;
-  S.turni=t.data; S.disp=d.data; S.ass=[]; S.incassi=[]; S.spese=[]; S.compensi=[]; S.cand=[];
+  S.turni=t.data; S.disp=d.data; S.ass=[]; S.incassi=[]; S.spese=[]; S.compensi=[]; S.compExtra=[]; S.cand=[];
   const rt = await sb.from('tp_ritiri').select('*, tp_turni(data,ora_inizio,ora_fine,piscina_id)').eq('visto',false).order('creato');
   S.ritiri = rt.error ? [] : rt.data;
   if(S.turni.length){
@@ -721,6 +724,9 @@ async function caricaMese(){
       const k = await sb.from('tp_compensi').select('*').in('assegnazione_id', S.ass.map(x=>x.id));
       if(errore(k.error)) return; S.compensi=k.data;
     }
+    // compensi di persone non in squadra (sql-incassi-compensi-extra.sql): senza la tabella resta vuoto
+    const kx = await sb.from('tp_compensi_extra').select('*').in('turno_id', ids);
+    S.compExtra = kx.error ? [] : kx.data;
   }
 }
 async function caricaTutto(){ await caricaAnagrafiche(); await caricaMese(); disegna(); }
@@ -1557,7 +1563,7 @@ async function eliminaTurniDb(ids){
   const ass=[];
   for(let i=0;i<ids.length;i+=100){ const a=await sb.from('tp_assegnazioni').select('id').in('turno_id',ids.slice(i,i+100)); if(errore(a.error)) return false; ass.push(...a.data.map(x=>x.id)); }
   if(!await passo('tp_compensi','assegnazione_id',ass)) return false;
-  for(const t of ['tp_assegnazioni','tp_candidature','tp_spese','tp_incassi','tp_ritiri'])
+  for(const t of ['tp_compensi_extra','tp_assegnazioni','tp_candidature','tp_spese','tp_incassi','tp_ritiri'])
     if(!await passo(t,'turno_id',ids)) return false;
   for(let i=0;i<ids.length;i+=100){
     const r=await sb.from('tp_turni').delete().in('id',ids.slice(i,i+100)).select('id');
@@ -2220,14 +2226,18 @@ async function caricaIncassiRep_(n){
   const t=await q; if(errore(t.error)) return;
   // "Solo piscine" = turni delle sedi con il nome nascosto ai ragazzi (tutte le piscine, di qualsiasi evento)
   const turni=t.data.filter(x=>!x.annullato && (R.ev!=='piscine' || !sedeVisibile(piscinaById(x.piscina_id)))), ids=turni.map(x=>x.id);
-  let ass=[], inc=[], spe=[], comp=[], sta=[], fay=[];
+  let ass=[], inc=[], spe=[], comp=[], sta=[], fay=[], ext=[];
+  R.extraOk=false;
   if(ids.length){
-    const [a,i,sp,st,fy]=await Promise.all([
+    const [a,i,sp,st,fy,ex]=await Promise.all([
       sb.from('tp_assegnazioni').select('*').in('turno_id',ids),
       sb.from('tp_incassi').select('*').in('turno_id',ids),
       sb.from('tp_spese').select('*').in('turno_id',ids),
       sb.from('tp_stampe').select('*').in('turno_id',ids),
-      sb.from('tp_fay').select('*').in('turno_id',ids)]);
+      sb.from('tp_fay').select('*').in('turno_id',ids),
+      sb.from('tp_compensi_extra').select('*').in('turno_id',ids)]);
+    // compensi di persone non in squadra (sql-incassi-compensi-extra.sql): senza la tabella il report funziona come prima
+    R.extraOk=!ex.error; ext=ex.error?[]:ex.data;
     // numeri di Fay Live letti dal QR (sql-incassi-fay.sql): senza la tabella il report funziona come prima
     R.fayOk=!fy.error; fay=fy.error?[]:fy.data;
     if(errore(a.error)||errore(i.error)||errore(sp.error)) return;
@@ -2239,7 +2249,7 @@ async function caricaIncassiRep_(n){
     if(ass.length){ const k=await sb.from('tp_compensi').select('*').in('assegnazione_id',ass.map(x=>x.id)); if(errore(k.error)) return; comp=k.data; }
   }
   if(R.n!==n) return;   // nel frattempo è stato cambiato un filtro
-  R.dati={turni,ass,inc,spe,comp,sta,fay}; R.chiave=R.da+'|'+R.a+'|'+R.ev; disegnaIncassiRep();
+  R.dati={turni,ass,inc,spe,comp,sta,fay,ext}; R.chiave=R.da+'|'+R.a+'|'+R.ev; disegnaIncassiRep();
 }
 // caselle stampe di un turno: postazioni dell'evento (per nome) + righe salvate di postazioni tolte dopo; se nessuna, una "Stampante".
 // Stessa regola della funzione tp_inc_stampe_lista nel database.
@@ -2302,11 +2312,12 @@ function testoConfrontoFayPdf(r){
 }
 // un record per turno con tutti i conti fatti
 function righeIncassi(){
-  const {turni,ass,inc,spe,comp}=S.irep.dati, N=x=>Number(x||0);
+  const {turni,ass,inc,spe,comp,ext}=S.irep.dati, N=x=>Number(x||0);
   return turni.map(t=>{
     const i=inc.find(x=>x.turno_id===t.id), sp=spe.filter(x=>x.turno_id===t.id);
     const sq=ass.filter(a=>a.turno_id===t.id).map(a=>({a, c:collabById(a.collaboratore_id), k:comp.find(x=>x.assegnazione_id===a.id)}))
-      .sort((x,y)=>(y.a.ruolo||'').localeCompare(x.a.ruolo||'')||(x.c?.nome||'').localeCompare(y.c?.nome||''));
+      .sort((x,y)=>(y.a.ruolo||'').localeCompare(x.a.ruolo||'')||(x.c?.nome||'').localeCompare(y.c?.nome||''))
+      .concat(extraTurno(ext,t.id));
     const cash=N(i?.cash), pos=N(i?.pos), perc=N(i?.percentuale_piscina), spese=sp.reduce((s,x)=>s+N(x.importo),0), compensi=sq.reduce((s,x)=>s+N(x.k?.importo),0);
     // uscite pagate con banca (sql-incassi-contanti-banca.sql): senza la colonna valgono tutte come contanti
     const B=m=>m==='banca';
@@ -2317,6 +2328,14 @@ function righeIncassi(){
       cash, pos, perc, spese, compensi, usC, usB, resta:cash-usC, margine:cash+pos-usC-usB };
   }).filter(r=>r.sq.length || r.inviato);
 }
+// compensi di persone NON in squadra (aggiunte dallo stampatore o dagli organizzatori): stessa forma delle righe della squadra,
+// con ruolo 'X'; chi è nei collaboratori conta insieme ai suoi altri turni, una persona nuova si riconosce dal nome
+function extraTurno(ext,tid){
+  return (ext||[]).filter(x=>x.turno_id===tid).sort((a,b)=>a.nome.localeCompare(b.nome)).map(x=>({
+    a:{ id:'x-'+x.id, ruolo:'X', collaboratore_id:x.collaboratore_id||('nome:'+x.nome.trim().toLowerCase()) },
+    c:{ nome:(x.collaboratore_id && collabById(x.collaboratore_id)?.nome) || x.nome }, k:x, extra:x }));
+}
+function ruoloRep(a){ return a.ruolo==='F'?'foto':a.ruolo==='X'?'aggiunto':'stampa'; }
 function sommaInc(rr){ const K=['cash','pos','perc','spese','compensi','usC','usB','resta','margine']; return rr.reduce((s,r)=>{ K.forEach(k=>s[k]+=r[k]); return s; }, Object.fromEntries(K.map(k=>[k,0]))); }
 // "🏦" accanto a un'uscita pagata con banca
 function bk(m){ return m==='banca' ? ' <span class="mb" title="pagato con banca">🏦</span>' : ''; }
@@ -2368,7 +2387,7 @@ function disegnaIncassiRep(){
           ${r.sp.length?`<div class="note" style="color:var(--ink)"><b>Spese:</b> ${r.sp.map(x=>esc(x.descrizione)+' '+eur(x.importo)+bk(x.metodo)).join(', ')}</div>`:''}`:''}
         ${S.irep.stampeOk && stampeTurno(r).some(haStampe)?`<div class="note" style="color:var(--ink)"><b>Stampe:</b> ${stampeTurno(r).filter(haStampe).map(x=>'<b>'+esc(nomePost(x.nome))+'</b> '+testoStampe(x)).join(' · ')}${stampeTurno(r).filter(haStampe).length>1&&totStpTurno(r)!=null?' · <b>totale turno '+totStpTurno(r).toLocaleString('it-IT')+' stampe</b>':''}</div>`:''}
         ${S.irep.fayOk?htmlConfrontoFay(r):''}
-        <div class="ir-comp"><b>Squadra:</b> ${r.sq.map(({a,c,k})=>`${esc(c?.nome||'?')} <span class="tag">${a.ruolo==='F'?'foto':'stampa'}</span>${k?.importo!=null?' '+eur(k.importo)+bk(k.metodo):''}${k?.nota?' <span class="note">('+esc(k.nota)+')</span>':''}`).join(' · ')||'—'}</div>
+        <div class="ir-comp"><b>Squadra:</b> ${r.sq.map(({a,c,k})=>`${esc(c?.nome||'?')} <span class="tag">${ruoloRep(a)}</span>${k?.importo!=null?' '+eur(k.importo)+bk(k.metodo):''}${k?.nota?' <span class="note">('+esc(k.nota)+')</span>':''}`).join(' · ')||'—'}</div>
       </div>`;
     });
   });
@@ -2421,6 +2440,16 @@ function rigaSpesaOrg(d,v,metodo){
     <label class="campo" style="margin:0"><span>Importo</span>${campoUscOrg('', 'si', v, metodo)}</label>
     <button type="button" class="btn pic del" aria-label="Togli spesa" onclick="this.parentNode.remove();chiudiPopMetodoOrg();calcIncOrg()">×</button></div>`;
 }
+// riga di una persona non in squadra (compenso aggiunto)
+function rigaCompXOrg(x, nome){
+  x=x||{};
+  return `<div class="ir-cx" data-cid="${esc(x.collaboratore_id||'')}">
+    <label class="campo" style="margin:0"><span>Nome</span><input class="xn" list="collabListOrg" maxlength="80" autocomplete="off" placeholder="Nome e cognome" value="${esc(nome||x.nome||'')}"></label>
+    <label class="campo" style="margin:0"><span>Compenso</span>${campoUscOrg('', 'ci', mostraOrg(x.importo), x.metodo)}</label>
+    <label class="campo" style="margin:0"><span>Nota</span><input class="xnota" maxlength="200" placeholder="es. macchina" value="${esc(x.nota||'')}"></label>
+    <button type="button" class="btn pic del" aria-label="Togli persona" onclick="this.parentNode.remove();chiudiPopMetodoOrg();calcIncOrg()">×</button></div>`;
+}
+function aggiungiCompXOrg(){ const b=document.getElementById('cxOrg'); b.insertAdjacentHTML('beforeend', rigaCompXOrg()); b.lastElementChild.querySelector('.xn').focus(); calcIncOrg(); }
 function aggiungiSpesaOrg(){ document.getElementById('spOrg').insertAdjacentHTML('beforeend', rigaSpesaOrg()); calcIncOrg(); }
 function calcIncOrg(){
   const f=document.getElementById('df'); if(!f) return; const z=x=>{ const n=numOrg(x); return n==null||isNaN(n)?0:n; };
@@ -2451,9 +2480,13 @@ function formIncassiOrg(id){
     <div id="spOrg">${r.sp.map(x=>rigaSpesaOrg(x.descrizione, mostraOrg(x.importo), x.metodo)).join('')}</div>
     <button type="button" class="btn pic" onclick="aggiungiSpesaOrg()">+ Aggiungi spesa</button>
     <h4 style="margin:16px 0 6px">Compensi</h4>
-    ${r.sq.map(({a,c,k})=>`<div class="due" style="align-items:end">
+    ${r.sq.filter(x=>!x.extra).map(({a,c,k})=>`<div class="due" style="align-items:end">
       <label class="campo"><span>${esc(c?.nome||'?')} (${a.ruolo==='F'?'foto':'stampa'})</span>${campoUscOrg('imp_'+a.id, 'ci', mostraOrg(k?.importo), k?.metodo)}</label>
       <label class="campo"><span>Nota</span><input name="nota_${a.id}" placeholder="es. macchina, trasferta" maxlength="200" value="${esc(k?.nota||'')}"></label></div>`).join('')||'<p class="note">Nessuno in squadra.</p>'}
+    ${S.irep.extraOk?`<p class="note" style="margin:10px 0 4px"><b>Persone non in squadra</b> (aggiunte dallo stampatore o da qui): un collaboratore dall'elenco o il nome di una persona nuova.</p>
+    <div id="cxOrg">${r.sq.filter(x=>x.extra).map(x=>rigaCompXOrg(x.extra, x.c.nome)).join('')}</div>
+    <button type="button" class="btn pic" onclick="aggiungiCompXOrg()">+ Aggiungi collaboratore</button>
+    <datalist id="collabListOrg">${S.collab.filter(c=>c.attivo && !r.sq.some(x=>!x.extra && x.a.collaboratore_id===c.id)).sort((a,b)=>a.nome.localeCompare(b.nome)).map(c=>`<option value="${esc(c.nome)}"></option>`).join('')}</datalist>`:''}
     ${S.irep.stampeOk?`<h4 style="margin:16px 0 6px">Stampe</h4>
     <div id="stOrg">${stampeTurno(r).map(x=>`<div class="st-org" data-pid="${esc(x.postazione_id||'')}" data-nome="${esc(x.nome)}">
       <b style="display:block;margin:6px 0 2px">${esc(nomePost(x.nome))}</b>
@@ -2478,10 +2511,28 @@ function formIncassiOrg(id){
       spese.push({turno_id:id, descrizione:d.slice(0,120), importo:v, metodo:metodoOrg(el.querySelector('.si'))});
     }
     const daSalvare=[], daTogliere=[];
-    for(const {a} of r.sq){
+    for(const {a} of r.sq.filter(x=>!x.extra)){
       const v=numOrg(f['imp_'+a.id].value), nota=f['nota_'+a.id].value.trim()||null;
       if(Number.isNaN(v)||(v!=null&&v<0)){ toast('Controlla i compensi.',true); return false; }
       if(v==null && !nota) daTogliere.push(a.id); else daSalvare.push({assegnazione_id:a.id, importo:v, nota, metodo:metodoOrg(f['imp_'+a.id]), aggiornato_il:new Date().toISOString()});
+    }
+    // persone non in squadra: si riscrivono tutte quelle del turno
+    let extra=null;
+    if(S.irep.extraOk){
+      extra=[]; const visti=new Set(), inSq=new Set(r.sq.filter(x=>!x.extra).map(x=>x.a.collaboratore_id));
+      for(const el of f.querySelectorAll('#cxOrg .ir-cx')){
+        const nome=el.querySelector('.xn').value.trim().replace(/\s+/g,' '), v=numOrg(el.querySelector('.ci').value), nota=el.querySelector('.xnota').value.trim()||null;
+        if(!nome && v==null && !nota) continue;
+        if(!nome){ toast('Scrivi il nome della persona aggiunta.',true); return false; }
+        if(Number.isNaN(v)||(v!=null&&v<0)){ toast('Controlla il compenso di '+nome+'.',true); return false; }
+        const c=S.collab.find(x=>x.attivo && x.nome.trim().toLowerCase()===nome.toLowerCase()) || (el.dataset.cid && collabById(el.dataset.cid)?.nome.trim().toLowerCase()===nome.toLowerCase() ? collabById(el.dataset.cid) : null);
+        if(c && inSq.has(c.id)){ toast(c.nome+' è già in squadra: scrivi il compenso nella sua riga.',true); return false; }
+        const chiave=c?c.id:nome.toLowerCase();
+        if(visti.has(chiave)){ toast(nome+' è aggiunto due volte.',true); return false; }
+        visti.add(chiave);
+        if(v==null && !nota) continue;
+        extra.push({turno_id:id, collaboratore_id:c?.id||null, nome:(c?.nome||nome).slice(0,80), importo:v, nota:nota?.slice(0,200)||null, metodo:metodoOrg(el.querySelector('.ci')), aggiornato_il:new Date().toISOString(), aggiornato_da:S.me?.id||null});
+      }
     }
     // stampe per postazione: solo numeri interi; le righe tutte vuote non si salvano
     let stampe=null;
@@ -2515,6 +2566,10 @@ function formIncassiOrg(id){
     if(spese.length && errore((await sb.from('tp_spese').insert(spese)).error)) return false;
     if(daSalvare.length && errore((await sb.from('tp_compensi').upsert(daSalvare)).error)) return false;
     if(daTogliere.length && errore((await sb.from('tp_compensi').delete().in('assegnazione_id',daTogliere)).error)) return false;
+    if(extra){
+      if(errore((await sb.from('tp_compensi_extra').delete().eq('turno_id',id)).error)) return false;
+      if(extra.length && errore((await sb.from('tp_compensi_extra').insert(extra)).error)) return false;
+    }
     // stampe: si riscrivono tutte quelle del turno
     if(stampe){
       if(errore((await sb.from('tp_stampe').delete().eq('turno_id',id)).error)) return false;
@@ -2542,7 +2597,7 @@ async function pdfIncassiRep(modo){
     const g=rr.filter(r=>r.t.data===d).sort((a,b)=>titoloRep(a).localeCompare(titoloRep(b))||hm(a.t.ora_inizio).localeCompare(hm(b.t.ora_inizio))), gt=sommaInc(g);
     return `<section><h3>${esc(fmtD(d))}</h3><table><thead><tr><th>Evento</th><th>Orario</th><th>Squadra e compensi</th><th>Contanti</th><th>POS</th><th>% sede</th><th>Spese</th><th>Uscite contanti</th><th>Uscite banca</th><th>Restano</th></tr></thead><tbody>
       ${g.map(r=>`<tr><td>${esc(titoloRep(r))}${r.inviato?'':'<br><span class="r">da inviare</span>'}</td><td>${hm(r.t.ora_inizio)}–${hm(r.t.ora_fine)}</td>
-        <td class="sx">${r.sq.map(({a,c,k})=>esc(c?.nome||'?')+' ('+(a.ruolo==='F'?'F':'S')+')'+(k?.importo!=null?' '+eur(k.importo)+bkT(k.metodo):'')+(k?.nota?' – '+esc(k.nota):'')).join('<br>')}${r.sp.length?'<br><span class="g">Spese: '+r.sp.map(x=>esc(x.descrizione)+' '+eur(x.importo)+bkT(x.metodo)).join(', ')+'</span>':''}${R.stampeOk&&stampeTurno(r).some(haStampe)?'<br><span class="g">Stampe: '+stampeTurno(r).filter(haStampe).map(x=>esc(nomePost(x.nome))+' '+testoStampe(x)).join('; ')+(stampeTurno(r).filter(haStampe).length>1&&totStpTurno(r)!=null?'; totale turno <b>'+totStpTurno(r).toLocaleString('it-IT')+'</b>':'')+'</span>':''}${R.fayOk&&fayTurno(r)?'<br><span class="g">'+esc(testoConfrontoFayPdf(r))+'</span>':''}</td>
+        <td class="sx">${r.sq.map(({a,c,k})=>esc(c?.nome||'?')+' ('+(a.ruolo==='F'?'F':a.ruolo==='X'?'agg.':'S')+')'+(k?.importo!=null?' '+eur(k.importo)+bkT(k.metodo):'')+(k?.nota?' – '+esc(k.nota):'')).join('<br>')}${r.sp.length?'<br><span class="g">Spese: '+r.sp.map(x=>esc(x.descrizione)+' '+eur(x.importo)+bkT(x.metodo)).join(', ')+'</span>':''}${R.stampeOk&&stampeTurno(r).some(haStampe)?'<br><span class="g">Stampe: '+stampeTurno(r).filter(haStampe).map(x=>esc(nomePost(x.nome))+' '+testoStampe(x)).join('; ')+(stampeTurno(r).filter(haStampe).length>1&&totStpTurno(r)!=null?'; totale turno <b>'+totStpTurno(r).toLocaleString('it-IT')+'</b>':'')+'</span>':''}${R.fayOk&&fayTurno(r)?'<br><span class="g">'+esc(testoConfrontoFayPdf(r))+'</span>':''}</td>
         <td>${eur(r.cash)}</td><td>${eur(r.pos)}</td><td>${eur(r.perc)}${bkT(r.i?.perc_metodo)}</td><td>${eur(r.spese)}</td><td>${eur(r.usC)}</td><td>${eur(r.usB)}</td><td><b>${eur(r.resta)}</b></td></tr>`).join('')}
       </tbody><tfoot><tr><td colspan="3">Totale giorno (compensi ${eur(gt.compensi)})</td><td>${eur(gt.cash)}</td><td>${eur(gt.pos)}</td><td>${eur(gt.perc)}</td><td>${eur(gt.spese)}</td><td>${eur(gt.usC)}</td><td>${eur(gt.usB)}</td><td>${eur(gt.resta)}</td></tr></tfoot></table></section>`; }).join('');
   const html=`<!doctype html><html lang="it"><head><meta charset="utf-8"><title>Report incassi ${esc(R.da)} – ${esc(R.a)}</title>
@@ -2644,7 +2699,8 @@ function compensiTurno(t){
 function rigaIncassi(t){
   const i=(S.incassi||[]).find(x=>x.turno_id===t.id);
   const sp=(S.spese||[]).filter(x=>x.turno_id===t.id);
-  const comp=compensiTurno(t).filter(x=>x.k && (x.k.importo!=null || x.k.nota));
+  const comp=compensiTurno(t).filter(x=>x.k && (x.k.importo!=null || x.k.nota))
+    .concat((S.compExtra||[]).filter(x=>x.turno_id===t.id).map(x=>({c:{nome:(x.collaboratore_id&&collabById(x.collaboratore_id)?.nome)||x.nome}, k:x})));
   let h='';
   if(!i && !sp.length) h+='<div class="note">Incassi non ancora inseriti</div>';
   else{

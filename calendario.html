@@ -106,6 +106,12 @@ main{max-width:640px;margin:0 auto;padding:16px}
 .inc .comp{border-top:1px solid var(--line);padding:10px 0 2px}
 .inc .comp:first-of-type{border-top:0;padding-top:0}
 .inc .comp .r1{display:grid;grid-template-columns:1fr 7em;gap:8px;align-items:center;margin-bottom:6px}
+.inc .compx{border-top:1px solid var(--line);padding:10px 0 2px}
+.inc .compx .r1{display:grid;grid-template-columns:1fr 7em;gap:8px;align-items:start;margin-bottom:6px}
+.inc .compx .r2{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:start}
+.inc .compx .chi{display:block;font-size:.8rem;color:var(--muted);margin-top:3px;min-height:1em}
+.inc .compx .chi.no{color:var(--red)}
+.inc #compx + .bx{margin-top:8px}
 .inc .bx{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 12px;font-weight:600}
 .inc .bx.x{color:var(--red)}
 .inc .tot{display:flex;justify-content:space-between;font-weight:700;font-size:1.05rem;font-variant-numeric:tabular-nums}
@@ -318,10 +324,11 @@ function avvioAnteprima(){
   const post=(n,v)=>Array.from({length:n},(_,i)=>({ postazione_id:'ant-post-'+(i+1), nome:'A'+(i+1), iniziali:null, finali:null, cambi_carta:null, stampe_rotolo:180, cambi_ore:[], ...(v?v[i]:{}) }));
   const ora=(h,m)=>{ const d=new Date(); d.setHours(h,m,0,0); return d.toISOString(); };
   const rep={
-    'ant-1':{ incasso:null, spese:[], comp:{}, stampe:post(2) },
+    'ant-1':{ incasso:null, spese:[], comp:{}, extra:[], stampe:post(2) },
     'ant-2':{ incasso:{ cash:320, pos:180.5, percentuale_piscina:50, perc_metodo:'contanti', inviato_il:new Date(Date.now()-3600e3).toISOString() },
               spese:[{ descrizione:'Bar', importo:12.5, metodo:'contanti' }],
               comp:{ 'ant-2-0':{ importo:60, nota:'', metodo:'contanti' }, 'ant-2-1':{ importo:60, nota:'macchina', metodo:'banca' } },
+              extra:[{ collaboratore_id:null, nome:'Aiuto di passaggio', importo:30, nota:'solo pomeriggio', metodo:'contanti' }],
               fay:{ sede:'Sede di esempio', data_fay:g(0), stampe:780, omaggi:9, scarti:6, file:2, vendute:767, prezzo:6, generato_il:null, letto_il:ora(13,5) },
               stampe:post(3,[{ iniziali:150, finali:40, cambi_carta:0 }, { iniziali:95, finali:120, cambi_carta:1, cambi_ore:[ora(10,40)] }, { iniziali:170, finali:12, cambi_carta:2, cambi_ore:[ora(9,55),ora(11,30)] }]) }
   };
@@ -341,6 +348,9 @@ function avvioAnteprima(){
         r.incasso={ cash:a.p_cash, pos:a.p_pos, percentuale_piscina:a.p_perc, perc_metodo:a.p_perc_metodo, inviato_il:new Date().toISOString() };
         r.spese=a.p_spese||[]; r.comp={}; (a.p_compensi||[]).forEach(c=>r.comp[c.assegnazione_id]=c);
         return ok({ ok:true }); }
+      case 'inc_extra': { const r=rep[a.p_turno]; if(!r) return no();
+        return ok({ extra:JSON.parse(JSON.stringify(r.extra||[])), collaboratori:[{ id:'ant-c1', nome:'Collaboratore di prova' }, { id:'ant-c2', nome:'Altra collaboratrice' }] }); }
+      case 'inc_extra_salva': { const r=rep[a.p_turno]; if(!r) return no(); r.extra=JSON.parse(JSON.stringify(a.p_extra||[])); return ok({ ok:true }); }
       case 'inc_stampe': { const r=rep[a.p_turno]; return r ? ok(JSON.parse(JSON.stringify(r.stampe))) : no(); }
       case 'inc_stampe_salva': { const r=rep[a.p_turno]; if(!r) return no();
         r.stampe=r.stampe.map(x=>{ const n=(a.p_stampe||[]).find(y=>y.postazione_id===x.postazione_id); if(!n) return x;
@@ -852,9 +862,10 @@ async function vistaIncassi(){
     // stampe per postazione (sql-incassi-stampe.sql): solo con il codice di sessione (o in anteprima);
     // se nel database lo script non c'è ancora la sezione non compare
     const conSess = S.sess || S.anteprima, nulla = Promise.resolve({ error:{ code:'PGRST202' } });
-    const [{ data, error }, st, fy] = await Promise.all([rpcIo('inc_leggi', { p_turno:S.incTurno }),
+    const [{ data, error }, st, fy, ex] = await Promise.all([rpcIo('inc_leggi', { p_turno:S.incTurno }),
       conSess ? rpcIo('inc_stampe', { p_turno:S.incTurno }) : nulla,
-      conSess ? rpcIo('inc_fay', { p_turno:S.incTurno }) : nulla]);
+      conSess ? rpcIo('inc_fay', { p_turno:S.incTurno }) : nulla,
+      conSess ? rpcIo('inc_extra', { p_turno:S.incTurno }) : nulla]);
     if(S.vista!=='incassi') return;
     if(error || !data){ m.innerHTML='<div class="vuoto">'+esc(error && /modificabili/.test(error.message||'') ? error.message : 'Non riesco a caricare gli incassi. Riprova tra poco.')+'</div><button class="btnsec" onclick="chiudiIncassi()">‹ Torna ai miei turni</button>'; return; }
     S.incDati=data;
@@ -862,6 +873,8 @@ async function vistaIncassi(){
     data.stampeErr = !!st.error && !manca(st.error);
     // numeri di Fay Live (sql-incassi-fay.sql): se la funzione non c'è ancora il riquadro non compare
     data.fayOk = !fy.error; data.fay = fy.error ? null : (fy.data||null);
+    // compensi di persone non in squadra (sql-incassi-compensi-extra.sql): senza lo script il tasto non compare
+    data.extraOk = !ex.error; data.extra = ex.error ? [] : ((ex.data||{}).extra||[]); data.collabs = ex.error ? [] : ((ex.data||{}).collaboratori||[]);
   }
   const D=S.incDati, i=D.incasso||{};
   const [y,mm,g]=String(D.scade).split('-').map(Number);
@@ -908,7 +921,11 @@ async function vistaIncassi(){
         <div class="r1"><span><span class="tag ${x.ruolo}">${x.ruolo==='F'?'FOTO':'STAMPA'}</span><b>${esc(x.nome)}</b></span>
         ${campoUsc('class="ci" aria-label="Compenso '+esc(x.nome)+'"', mostraN(x.importo), x.metodo)}</div>
         <input class="cn" placeholder="Nota (es. macchina, trasferta, riporta attrezzatura)" value="${esc(x.nota||'')}">
-      </div>`).join('') || '<p class="nota" style="margin:0">Nessuna persona in squadra.</p>'}
+      </div>`).join('') || (D.extraOk ? '' : '<p class="nota" style="margin:0">Nessuna persona in squadra.</p>')}
+      ${D.extraOk ? `<div id="compx"></div>
+      <button type="button" class="bx" onclick="aggiungiCompX()">+ Aggiungi collaboratore</button>
+      <datalist id="collabList">${(D.collabs||[]).map(c=>`<option value="${esc(c.nome)}"></option>`).join('')}</datalist>
+      <p class="nota">Per chi ha lavorato in questo turno ma non è in squadra: scegli un nome dall'elenco dei collaboratori oppure scrivi nome e cognome di una persona nuova.</p>` : ''}
     </div>
     <div class="box riep"><h2>Riepilogo</h2>
       <div><span>Contanti incassati</span><span id="r-inc"></span></div>
@@ -922,6 +939,7 @@ async function vistaIncassi(){
     <p class="nota">${i.inviato_il?'Ultimo invio: '+new Date(i.inviato_il).toLocaleString('it-IT',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+'. ':''}Il report arriva solo agli organizzatori. Puoi correggerlo e rimandarlo fino a ${scade} compreso. Scrivi solo i numeri, per esempio 120 o 12,50.</p>
   </div>`;
   (D.spese||[]).forEach(x=>aggiungiSpesa(x.descrizione, mostraN(x.importo), x.metodo));
+  if(D.extraOk) (D.extra||[]).forEach(x=>aggiungiCompX(x));
   totIncassi(); totStampe();
   if(S.incVai==='stampe'){ S.incVai=null; const s=document.getElementById('stampe'); if(s) s.scrollIntoView({block:'start'}); }
 }
@@ -1113,6 +1131,49 @@ function aggiungiSpesa(desc,imp,metodo){
   document.getElementById('spese').appendChild(r);
   if(desc===undefined) r.querySelector('.sd').focus();
 }
+// ---- compensi di persone NON in squadra: un collaboratore scelto dall'elenco oppure una persona nuova (solo il nome) ----
+function normNome(n){ return String(n||'').trim().replace(/\s+/g,' ').toLowerCase(); }
+// chi è il nome scritto: collaboratore dell'elenco, persona già in squadra (non si può aggiungere) o persona nuova
+function chiCompX(nome){
+  const n=normNome(nome), D=S.incDati||{}; if(!n) return { tipo:'vuoto' };
+  if((D.squadra||[]).some(x=>normNome(x.nome)===n)) return { tipo:'squadra' };
+  const c=(D.collabs||[]).find(x=>normNome(x.nome)===n);
+  return c ? { tipo:'collab', id:c.id, nome:c.nome } : { tipo:'nuovo' };
+}
+function segnaCompX(inp){
+  const o=inp.parentNode.querySelector('.chi'), k=chiCompX(inp.value); if(!o) return;
+  o.className='chi'+(k.tipo==='squadra'?' no':'');
+  o.textContent = k.tipo==='collab' ? '✓ dai collaboratori' : k.tipo==='nuovo' ? '＋ persona nuova (non entra nei collaboratori)' : k.tipo==='squadra' ? '⚠ è già in squadra: scrivi il compenso sopra' : '';
+}
+function aggiungiCompX(x){
+  const box=document.getElementById('compx'); if(!box) return;
+  const r=document.createElement('div'); r.className='compx';
+  r.innerHTML=`<div class="r1"><div><input class="xn" list="collabList" maxlength="80" autocomplete="off" placeholder="Nome e cognome" aria-label="Nome della persona aggiunta" value="${esc(x&&x.nome||'')}" oninput="segnaCompX(this)"><span class="chi"></span></div>`
+    + campoUsc('class="ci" aria-label="Compenso persona aggiunta"', x?mostraN(x.importo):'', x&&x.metodo) + `</div>
+    <div class="r2"><input class="cn" maxlength="200" placeholder="Nota (es. macchina, trasferta, riporta attrezzatura)" value="${esc(x&&x.nota||'')}">
+    <button type="button" class="bx x" aria-label="Togli persona" onclick="this.closest('.compx').remove();chiudiPopMetodo();totIncassi()">×</button></div>`;
+  box.appendChild(r);
+  segnaCompX(r.querySelector('.xn'));
+  if(!x) r.querySelector('.xn').focus();
+}
+// dalle righe aggiunte: null = sezione assente; false = c'è un errore (avviso già mostrato)
+function raccogliCompX(){
+  if(!(S.incDati && S.incDati.extraOk) || !document.getElementById('compx')) return null;
+  const extra=[], visti=new Set();
+  for(const r of document.querySelectorAll('#compx .compx')){
+    const nome=r.querySelector('.xn').value.trim().replace(/\s+/g,' '), v=numE(r.querySelector('.ci').value), n=r.querySelector('.cn').value.trim();
+    if(!nome && v==null && !n) continue;
+    if(!nome){ toast('Scrivi il nome della persona aggiunta ai compensi.',true); return false; }
+    const k=chiCompX(nome);
+    if(k.tipo==='squadra'){ toast(nome+' è già in squadra: scrivi il compenso nella sua riga.',true); return false; }
+    if(visti.has(normNome(nome))){ toast(nome+' è aggiunto due volte.',true); return false; }
+    visti.add(normNome(nome));
+    if(Number.isNaN(v) || (v!=null && v<0)) return toast('Controlla il compenso di '+nome+'.',true), false;
+    if(v==null && !n){ toast('Scrivi il compenso di '+nome+' (o toglilo con ×).',true); return false; }
+    extra.push({ collaboratore_id:k.tipo==='collab'?k.id:null, nome:k.tipo==='collab'?k.nome:nome, importo:v, nota:n, metodo:metodoDi(r.querySelector('.ci')) });
+  }
+  return extra;
+}
 function totIncassi(){
   const val=id=>document.getElementById(id).value;
   const c=numE(val('cash'))||0, p=numE(val('pos'))||0;
@@ -1175,6 +1236,8 @@ async function inviaIncassi(){
     if(Number.isNaN(v) || (v!=null && v<0)) return toast('Controlla il compenso di '+r.querySelector('b').textContent+'.',true);
     compensi.push({ assegnazione_id:r.dataset.id, importo:v, nota:n, metodo:metodoDi(r.querySelector('.ci')) });
   }
+  const extra=raccogliCompX();
+  if(extra===false) return;
   const stampe=raccogliStampe();
   if(stampe===false) return;
   chiudiPopMetodo();
@@ -1183,6 +1246,10 @@ async function inviaIncassi(){
   if(stampe){
     const rs = await rpcIo('inc_stampe_salva', { p_turno:S.incTurno, p_stampe:stampe });
     if(rs.error){ b.disabled=false; b.textContent='Invia report'; return toast(rs.error.message||'Stampe non inviate, riprova.',true); }
+  }
+  if(extra){
+    const rx = await rpcIo('inc_extra_salva', { p_turno:S.incTurno, p_extra:extra });
+    if(rx.error){ b.disabled=false; b.textContent='Invia report'; return toast(rx.error.message||'Compensi aggiunti non inviati, riprova.',true); }
   }
   // con sql-incassi-contanti-banca.sql il database salva anche contanti/banca (p_perc_metodo + "metodo" di spese e compensi)
   const { error } = await rpcIo('inc_salva', { p_turno:S.incTurno, p_cash:cash, p_pos:pos, p_perc:perc,
