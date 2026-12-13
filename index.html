@@ -230,6 +230,9 @@ body.tab-full .griglia.schermo thead th.nome{z-index:3}
 .ir-tot span{display:block;font-size:.8rem;color:var(--muted)}
 .ir-tot b{font:700 1.1rem var(--fc);font-variant-numeric:tabular-nums}
 .ir-tot .forte{border-color:var(--water)}
+.ir-lordo{margin:8px 0 0;font-size:1rem}
+.ir-lordo b{font:700 1.15rem var(--fc);font-variant-numeric:tabular-nums;margin-left:4px}
+.ir-lordo span{color:var(--muted);font-size:.85rem}
 .ir-num{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:2px 12px;margin:8px 0 4px;font-size:.9rem;font-variant-numeric:tabular-nums}
 .ir-num span{color:var(--muted)}
 .ir-comp{font-size:.88rem;margin-top:6px}
@@ -2282,10 +2285,15 @@ function confrontoFay(r){
   const f=fayTurno(r); if(!f) return null;
   const stp=S.irep.stampeOk ? totStpTurno(r) : null;
   const venduteStampe=Math.max(0,(f.vendute||0)-(f.file||0));
-  const prezzo=f.prezzo!=null ? Number(f.prezzo) : null;
-  const atteso=prezzo!=null ? Math.round(venduteStampe*prezzo*100)/100 : null;
+  // prezzo: quello scritto nella scheda della sede; se manca, quello del QR (solo sedi con i conti accesi in Fay Live)
+  const ps=r.p&&r.p.prezzo_foto!=null ? Number(r.p.prezzo_foto) : null;
+  const prezzo=ps!=null ? ps : f.prezzo!=null ? Number(f.prezzo) : null;
+  const daSede=ps!=null;
+  const prezzoFile=r.p&&r.p.prezzo_file!=null ? Number(r.p.prezzo_file) : null;
+  const fileVend=f.file||0;
+  const atteso=prezzo!=null ? Math.round((venduteStampe*prezzo + (prezzoFile!=null ? fileVend*prezzoFile : 0))*100)/100 : null;
   const dichiarato=r.inviato ? Math.round((r.cash+r.pos)*100)/100 : null;
-  return { f, stp, diffStampe: stp!=null ? stp-f.stampe : null, venduteStampe, prezzo, atteso, dichiarato,
+  return { f, stp, diffStampe: stp!=null ? stp-f.stampe : null, venduteStampe, prezzo, daSede, prezzoFile, fileVend, atteso, dichiarato,
     diffIncasso: atteso!=null && dichiarato!=null ? Math.round((dichiarato-atteso)*100)/100 : null };
 }
 const segno=n=>(n>0?'+':'')+n.toLocaleString('it-IT');
@@ -2297,9 +2305,11 @@ function htmlConfrontoFay(r){
   h+=`<div class="note" style="color:var(--ink)"><b>Confronto stampe:</b> `+(c.stp==null ? 'stampanti non complete (mancano iniziali o finali)'
     : `stampanti ${c.stp.toLocaleString('it-IT')} · Fay Live ${f.stampe.toLocaleString('it-IT')} → <b style="color:${coloreDiff(c.diffStampe)}">${c.diffStampe===0?'uguali ✓':segno(c.diffStampe)}</b>`)
     +` <span style="color:var(--muted)">(dentro le stampe di Fay: ${f.omaggi} omaggi e ${f.scarti} scarti)</span></div>`;
-  h+=`<div class="note" style="color:var(--ink)"><b>Confronto incasso:</b> `+(c.atteso==null ? 'nessun prezzo impostato in Fay Live per questa sede (confronto non fatto)'
-    : `${c.venduteStampe} stampe vendute × ${eur(c.prezzo)} = ${eur(c.atteso)} · contanti + POS ${c.dichiarato==null?'non ancora inviati':eur(c.dichiarato)+` → <b style="color:${coloreDiff(c.diffIncasso)}">${c.diffIncasso===0?'uguali ✓':(c.diffIncasso>0?'+':'')+eur(c.diffIncasso)}</b>`}`)
-    +(f.file?` <span style="color:var(--muted)">(+ ${f.file} file venduti, non nel conto)</span>`:'')+`</div>`;
+  const conFile=c.prezzoFile!=null && c.fileVend>0;
+  h+=`<div class="note" style="color:var(--ink)"><b>Confronto incasso:</b> `+(c.atteso==null ? 'nessun prezzo foto per questa sede (confronto non fatto): scrivilo in Sedi → Modifica'
+    : `${c.venduteStampe} stampe vendute × ${eur(c.prezzo)}${conFile?` + ${c.fileVend} file × ${eur(c.prezzoFile)}`:''} = ${eur(c.atteso)} · contanti + POS ${c.dichiarato==null?'non ancora inviati':eur(c.dichiarato)+` → <b style="color:${coloreDiff(c.diffIncasso)}">${c.diffIncasso===0?'uguali ✓':(c.diffIncasso>0?'+':'')+eur(c.diffIncasso)}</b>`}`
+      +` <span style="color:var(--muted)">(${c.daSede?'prezzo della sede':'prezzo dal QR di Fay Live'})</span>`)
+    +(f.file && !conFile?` <span style="color:var(--muted)">(+ ${f.file} file venduti, non nel conto${c.atteso!=null?': manca il prezzo file della sede':''})</span>`:'')+`</div>`;
   return h;
 }
 function testoConfrontoFayPdf(r){
@@ -2358,10 +2368,10 @@ function disegnaIncassiRep(){
   if(!rr.length){ out.innerHTML='<div class="vuoto">Nessun turno con squadra o incassi nel periodo scelto.</div>'; return; }
   const tot=sommaInc(rr), inviati=rr.filter(r=>r.inviato), mancano=rr.filter(r=>!r.inviato && r.t.data<=oggi());
   let h=`<div class="ir-tot">
+    <div class="forte"><span>Incasso lordo (contanti + POS)</span><b>${eur(tot.cash+tot.pos)}</b></div>
     <div><span>Report inviati</span><b>${inviati.length} / ${rr.length}</b></div>
     <div><span>Contanti</span><b>${eur(tot.cash)}</b></div>
     <div><span>POS</span><b>${eur(tot.pos)}</b></div>
-    <div><span>Totale incasso</span><b>${eur(tot.cash+tot.pos)}</b></div>
     <div><span>% sedi</span><b>${eur(tot.perc)}</b></div>
     <div><span>Spese</span><b>${eur(tot.spese)}</b></div>
     <div><span>Compensi</span><b>${eur(tot.compensi)}</b></div>
@@ -2375,12 +2385,13 @@ function disegnaIncassiRep(){
   // per giorno → evento → turno
   [...new Set(rr.map(r=>r.t.data))].forEach(d=>{
     const g=rr.filter(r=>r.t.data===d), gt=sommaInc(g);
-    h+=`<div class="giorno">${nomeGiorno(d)}<span class="ir-gtot">incasso ${eur(gt.cash+gt.pos)} · restano ${eur(gt.resta)} contanti</span></div>`;
+    h+=`<div class="giorno">${nomeGiorno(d)}<span class="ir-gtot">incasso lordo <b>${eur(gt.cash+gt.pos)}</b> · restano ${eur(gt.resta)} contanti</span></div>`;
     g.sort((a,b)=>titoloRep(a).localeCompare(titoloRep(b))||hm(a.t.ora_inizio).localeCompare(hm(b.t.ora_inizio))).forEach(r=>{
       h+=`<div class="turno ir-click" role="button" tabindex="0" title="Modifica incassi, spese e compensi" onclick="formIncassiOrg('${r.t.id}')" onkeydown="if(event.key==='Enter')formIncassiOrg('${r.t.id}')" style="border-left-color:${esc(r.p.colore||'var(--water)')}">
         <div class="t-head"><b>${esc(titoloRep(r))}</b><span class="t-ora">${hm(r.t.ora_inizio)}–${hm(r.t.ora_fine)}</span>
           <span class="stato ${r.inviato?'st-ok':'st-no'}">${r.inviato?(r.i?.inviato_il?'✓ Inviato':'✓ Inserito dagli organizzatori')+(r.quando?' '+quandoInc(r.quando):'')+(r.da?' da '+esc(r.da.nome):''):r.t.data<=oggi()?'Da inviare':'Turno non ancora fatto'}</span><span class="ir-mod">✎ Modifica</span></div>
-        ${r.inviato?`<div class="ir-num">
+        ${r.inviato?`<div class="ir-lordo">Incasso lordo <b>${eur(r.cash+r.pos)}</b> <span>(contanti + POS)</span></div>
+          <div class="ir-num">
           <div><span>Contanti</span><br>${eur(r.cash)}</div><div><span>POS</span><br>${eur(r.pos)}</div><div><span>% sede</span><br>${eur(r.perc)}${bk(r.i?.perc_metodo)}</div>
           <div><span>Spese</span><br>${eur(r.spese)}</div><div><span>Compensi</span><br>${eur(r.compensi)}</div>
           <div><span>💶 Uscite contanti</span><br>${eur(r.usC)}</div><div><span>🏦 Uscite banca</span><br><span class="mb">${eur(r.usB)}</span></div><div><span>Restano (contanti)</span><br><b>${eur(r.resta)}</b></div></div>
@@ -2392,9 +2403,9 @@ function disegnaIncassiRep(){
     });
   });
   const ps=perSedeInc(rr), pc=perCollabInc(rr);
-  h+=`<h3 class="ir-h">Per evento</h3><div class="griglia"><table class="riep"><thead><tr><th>Evento</th><th>Turni</th><th>Inviati</th><th>Contanti</th><th>POS</th><th>% sede</th><th>Spese</th><th>Compensi</th><th>Uscite contanti</th><th>Uscite banca</th><th>Restano</th></tr></thead><tbody>
-    ${ps.map(v=>`<tr><td>${esc(v.nome)}</td><td>${v.turni}</td><td>${v.inviati}</td><td>${eur(v.cash)}</td><td>${eur(v.pos)}</td><td>${eur(v.perc)}</td><td>${eur(v.spese)}</td><td>${eur(v.compensi)}</td><td>${eur(v.usC)}</td><td class="mb">${eur(v.usB)}</td><td>${eur(v.resta)}</td></tr>`).join('')}
-    </tbody><tfoot><tr><td>Totale</td><td>${rr.length}</td><td>${inviati.length}</td><td>${eur(tot.cash)}</td><td>${eur(tot.pos)}</td><td>${eur(tot.perc)}</td><td>${eur(tot.spese)}</td><td>${eur(tot.compensi)}</td><td>${eur(tot.usC)}</td><td class="mb">${eur(tot.usB)}</td><td>${eur(tot.resta)}</td></tr></tfoot></table></div>
+  h+=`<h3 class="ir-h">Per evento</h3><div class="griglia"><table class="riep"><thead><tr><th>Evento</th><th>Turni</th><th>Inviati</th><th>Incasso lordo</th><th>Contanti</th><th>POS</th><th>% sede</th><th>Spese</th><th>Compensi</th><th>Uscite contanti</th><th>Uscite banca</th><th>Restano</th></tr></thead><tbody>
+    ${ps.map(v=>`<tr><td>${esc(v.nome)}</td><td>${v.turni}</td><td>${v.inviati}</td><td><b>${eur(v.cash+v.pos)}</b></td><td>${eur(v.cash)}</td><td>${eur(v.pos)}</td><td>${eur(v.perc)}</td><td>${eur(v.spese)}</td><td>${eur(v.compensi)}</td><td>${eur(v.usC)}</td><td class="mb">${eur(v.usB)}</td><td>${eur(v.resta)}</td></tr>`).join('')}
+    </tbody><tfoot><tr><td>Totale</td><td>${rr.length}</td><td>${inviati.length}</td><td>${eur(tot.cash+tot.pos)}</td><td>${eur(tot.cash)}</td><td>${eur(tot.pos)}</td><td>${eur(tot.perc)}</td><td>${eur(tot.spese)}</td><td>${eur(tot.compensi)}</td><td>${eur(tot.usC)}</td><td class="mb">${eur(tot.usB)}</td><td>${eur(tot.resta)}</td></tr></tfoot></table></div>
   <h3 class="ir-h">Per collaboratore</h3><div class="griglia"><table class="riep"><thead><tr><th>Collaboratore</th><th>Turni</th><th>Compensi</th><th>Note</th></tr></thead><tbody>
     ${pc.map(v=>`<tr><td>${esc(v.nome)}</td><td>${v.turni}</td><td>${eur(v.imp)}</td><td style="text-align:left;white-space:normal">${esc(v.note.join(' · '))}</td></tr>`).join('')}
     </tbody><tfoot><tr><td>Totale</td><td></td><td>${eur(pc.reduce((s,v)=>s+v.imp,0))}</td><td></td></tr></tfoot></table></div>
@@ -2595,11 +2606,11 @@ async function pdfIncassiRep(modo){
   const bkT=m=>m==='banca'?' <span class="b">(banca)</span>':'';
   const giorni=[...new Set(rr.map(r=>r.t.data))].map(d=>{
     const g=rr.filter(r=>r.t.data===d).sort((a,b)=>titoloRep(a).localeCompare(titoloRep(b))||hm(a.t.ora_inizio).localeCompare(hm(b.t.ora_inizio))), gt=sommaInc(g);
-    return `<section><h3>${esc(fmtD(d))}</h3><table><thead><tr><th>Evento</th><th>Orario</th><th>Squadra e compensi</th><th>Contanti</th><th>POS</th><th>% sede</th><th>Spese</th><th>Uscite contanti</th><th>Uscite banca</th><th>Restano</th></tr></thead><tbody>
+    return `<section><h3>${esc(fmtD(d))}</h3><table><thead><tr><th>Evento</th><th>Orario</th><th>Squadra e compensi</th><th>Incasso lordo</th><th>Contanti</th><th>POS</th><th>% sede</th><th>Spese</th><th>Uscite contanti</th><th>Uscite banca</th><th>Restano</th></tr></thead><tbody>
       ${g.map(r=>`<tr><td>${esc(titoloRep(r))}${r.inviato?'':'<br><span class="r">da inviare</span>'}</td><td>${hm(r.t.ora_inizio)}–${hm(r.t.ora_fine)}</td>
         <td class="sx">${r.sq.map(({a,c,k})=>esc(c?.nome||'?')+' ('+(a.ruolo==='F'?'F':a.ruolo==='X'?'agg.':'S')+')'+(k?.importo!=null?' '+eur(k.importo)+bkT(k.metodo):'')+(k?.nota?' – '+esc(k.nota):'')).join('<br>')}${r.sp.length?'<br><span class="g">Spese: '+r.sp.map(x=>esc(x.descrizione)+' '+eur(x.importo)+bkT(x.metodo)).join(', ')+'</span>':''}${R.stampeOk&&stampeTurno(r).some(haStampe)?'<br><span class="g">Stampe: '+stampeTurno(r).filter(haStampe).map(x=>esc(nomePost(x.nome))+' '+testoStampe(x)).join('; ')+(stampeTurno(r).filter(haStampe).length>1&&totStpTurno(r)!=null?'; totale turno <b>'+totStpTurno(r).toLocaleString('it-IT')+'</b>':'')+'</span>':''}${R.fayOk&&fayTurno(r)?'<br><span class="g">'+esc(testoConfrontoFayPdf(r))+'</span>':''}</td>
-        <td>${eur(r.cash)}</td><td>${eur(r.pos)}</td><td>${eur(r.perc)}${bkT(r.i?.perc_metodo)}</td><td>${eur(r.spese)}</td><td>${eur(r.usC)}</td><td>${eur(r.usB)}</td><td><b>${eur(r.resta)}</b></td></tr>`).join('')}
-      </tbody><tfoot><tr><td colspan="3">Totale giorno (compensi ${eur(gt.compensi)})</td><td>${eur(gt.cash)}</td><td>${eur(gt.pos)}</td><td>${eur(gt.perc)}</td><td>${eur(gt.spese)}</td><td>${eur(gt.usC)}</td><td>${eur(gt.usB)}</td><td>${eur(gt.resta)}</td></tr></tfoot></table></section>`; }).join('');
+        <td><b>${eur(r.cash+r.pos)}</b></td><td>${eur(r.cash)}</td><td>${eur(r.pos)}</td><td>${eur(r.perc)}${bkT(r.i?.perc_metodo)}</td><td>${eur(r.spese)}</td><td>${eur(r.usC)}</td><td>${eur(r.usB)}</td><td><b>${eur(r.resta)}</b></td></tr>`).join('')}
+      </tbody><tfoot><tr><td colspan="3">Totale giorno (compensi ${eur(gt.compensi)})</td><td>${eur(gt.cash+gt.pos)}</td><td>${eur(gt.cash)}</td><td>${eur(gt.pos)}</td><td>${eur(gt.perc)}</td><td>${eur(gt.spese)}</td><td>${eur(gt.usC)}</td><td>${eur(gt.usB)}</td><td>${eur(gt.resta)}</td></tr></tfoot></table></section>`; }).join('');
   const html=`<!doctype html><html lang="it"><head><meta charset="utf-8"><title>Report incassi ${esc(R.da)} – ${esc(R.a)}</title>
 <style>
 @page{size:A4;margin:12mm}
@@ -2614,13 +2625,13 @@ section{break-inside:avoid} .g{color:#6B6C70} .r{color:#C8333A} .b{color:#1E6FD9
 </style></head><body>
 <div class="bar"></div><h1>Report incassi</h1><p class="sub">dal ${esc(fmtD(R.da))} al ${esc(fmtD(R.a))} · ${esc(sede)} · report inviati ${rr.filter(r=>r.inviato).length} su ${rr.length}</p>
 <table class="tot"><tbody>
-<tr><td>Contanti</td><td>${eur(tot.cash)}</td><td>POS</td><td>${eur(tot.pos)}</td><td>Totale incasso</td><td>${eur(tot.cash+tot.pos)}</td></tr>
+<tr><td>Incasso lordo</td><td><b>${eur(tot.cash+tot.pos)}</b></td><td>Contanti</td><td>${eur(tot.cash)}</td><td>POS</td><td>${eur(tot.pos)}</td></tr>
 <tr><td>% sedi</td><td>${eur(tot.perc)}</td><td>Spese</td><td>${eur(tot.spese)}</td><td>Compensi</td><td>${eur(tot.compensi)}</td></tr>
 <tr><td>Uscite in contanti</td><td>${eur(tot.usC)}</td><td>Uscite con banca</td><td>${eur(tot.usB)}</td><td></td><td></td></tr>
 <tr><td>Contanti che restano</td><td><b>${eur(tot.resta)}</b></td><td>Margine con POS</td><td><b>${eur(tot.margine)}</b></td>${R.stampeOk&&rr.some(r=>totStpTurno(r)!=null)?`<td>Stampe</td><td><b>${rr.reduce((s,r)=>s+(totStpTurno(r)||0),0).toLocaleString('it-IT')}</b></td>`:'<td></td><td></td>'}</tr></tbody></table>
 <h2>Per giorno</h2>${giorni}
-<h2>Per evento</h2><table><thead><tr><th>Evento</th><th>Turni</th><th>Inviati</th><th>Contanti</th><th>POS</th><th>% sede</th><th>Spese</th><th>Compensi</th><th>Uscite contanti</th><th>Uscite banca</th><th>Restano</th></tr></thead><tbody>
-${ps.map(v=>`<tr><td>${esc(v.nome)}</td><td>${v.turni}</td><td>${v.inviati}</td><td>${eur(v.cash)}</td><td>${eur(v.pos)}</td><td>${eur(v.perc)}</td><td>${eur(v.spese)}</td><td>${eur(v.compensi)}</td><td>${eur(v.usC)}</td><td>${eur(v.usB)}</td><td>${eur(v.resta)}</td></tr>`).join('')}
+<h2>Per evento</h2><table><thead><tr><th>Evento</th><th>Turni</th><th>Inviati</th><th>Incasso lordo</th><th>Contanti</th><th>POS</th><th>% sede</th><th>Spese</th><th>Compensi</th><th>Uscite contanti</th><th>Uscite banca</th><th>Restano</th></tr></thead><tbody>
+${ps.map(v=>`<tr><td>${esc(v.nome)}</td><td>${v.turni}</td><td>${v.inviati}</td><td><b>${eur(v.cash+v.pos)}</b></td><td>${eur(v.cash)}</td><td>${eur(v.pos)}</td><td>${eur(v.perc)}</td><td>${eur(v.spese)}</td><td>${eur(v.compensi)}</td><td>${eur(v.usC)}</td><td>${eur(v.usB)}</td><td>${eur(v.resta)}</td></tr>`).join('')}
 </tbody></table>
 <h2>Per collaboratore</h2><table><thead><tr><th>Collaboratore</th><th>Turni</th><th>Compensi</th><th style="text-align:left">Note</th></tr></thead><tbody>
 ${pc.map(v=>`<tr><td>${esc(v.nome)}</td><td>${v.turni}</td><td>${eur(v.imp)}</td><td class="sx">${esc(v.note.join(' · '))}</td></tr>`).join('')}
@@ -3934,6 +3945,11 @@ function formPiscina(id){
     <label class="campo"><span>Indirizzo</span><input name="indirizzo" value="${esc(p?.indirizzo)}"></label>
     <label class="campo"><span>Referente e contatto</span><input name="contatto" value="${esc(p?.contatto)}"></label>
     <label class="campo"><span>Note</span><textarea name="note" rows="2">${esc(p?.note)}</textarea></label>
+    <div class="due">
+      <label class="campo"><span>Prezzo foto stampata (€)</span><input name="prezzo_foto" inputmode="decimal" placeholder="es. 6,00" value="${esc(mostraOrg(p?.prezzo_foto))}"></label>
+      <label class="campo"><span>Prezzo file digitale (€)</span><input name="prezzo_file" inputmode="decimal" placeholder="facoltativo" value="${esc(mostraOrg(p?.prezzo_file))}"></label>
+    </div>
+    <p class="note" style="margin:-4px 0 12px">Servono al «Confronto incasso» del report: stampe vendute di Fay Live × prezzo, da confrontare con contanti + POS. Vuoto = nessun confronto (o il prezzo del QR di Fay Live, se la sede ha i conti accesi lì).</p>
     <label class="spunta"><input type="checkbox" name="attiva" ${!p||p.attiva?'checked':''}> Attiva</label>
     <label class="spunta"><input type="checkbox" name="visibile" ${sedeVisibile(p)?'checked':''}> Nome visibile ai collaboratori</label>
     <p class="note" style="margin:-4px 0 12px">Senza spunta (es. le piscine) i ragazzi vedono solo la giornata e la fascia in cui serve disponibilità: niente nome della sede. Lo scopre solo chi è nella squadra pubblicata.</p>
@@ -3941,8 +3957,14 @@ function formPiscina(id){
   async f=>{
     const rec={ nome:f.nome.value.trim().replace(/\s+/g,' '), importanza:+f.importanza.value, indirizzo:f.indirizzo.value.trim()||null,
       contatto:f.contatto.value.trim()||null, note:f.note.value.trim()||null, attiva:f.attiva.checked, colore:f.colore.value, nome_visibile:f.visibile.checked };
+    const pf=numOrg(f.prezzo_foto.value), pfi=numOrg(f.prezzo_file.value);
+    if([pf,pfi].some(v=>v!=null && (isNaN(v)||v<0||v>10000))){ toast('Controlla i prezzi: solo numeri, es. 6,00.',true); return false; }
+    // i prezzi si mandano solo se scritti o se c'erano già: così prima di sql-prezzi-sede.sql la sede si salva come prima
+    const conPrezzi = pf!=null || pfi!=null || p?.prezzo_foto!=null || p?.prezzo_file!=null;
+    if(conPrezzi){ rec.prezzo_foto=pf; rec.prezzo_file=pfi; }
     const salva = x => p ? sb.from('tp_piscine').update(x).eq('id',p.id) : sb.from('tp_piscine').insert(x);
     let r = await salva(rec);
+    if(r.error && /prezzo_f/.test(r.error.message||'')){ toast('I prezzi si potranno salvare dopo aver eseguito sql-prezzi-sede.sql in Supabase.',true); return false; }
     // colonna non ancora creata (SQL da eseguire): salva il resto
     if(r.error && /nome_visibile/.test(r.error.message||'')){ delete rec.nome_visibile; r=await salva(rec);
       if(!r.error) toast('Sede salvata, ma la spunta “Nome visibile” funziona solo dopo aver eseguito sql-sedi-nascoste.sql.',true); }
