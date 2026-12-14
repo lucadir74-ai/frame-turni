@@ -230,6 +230,7 @@ body.tab-full .griglia.schermo thead th.nome{z-index:3}
 .ir-tot span{display:block;font-size:.8rem;color:var(--muted)}
 .ir-tot b{font:700 1.1rem var(--fc);font-variant-numeric:tabular-nums}
 .ir-tot .forte{border-color:var(--water)}
+.ir-tot .ir-sub{display:block;font-size:.72rem;color:var(--muted);line-height:1.25;margin-top:2px}
 .ir-lordo{margin:8px 0 0;font-size:1rem}
 .ir-lordo b{font:700 1.15rem var(--fc);font-variant-numeric:tabular-nums;margin-left:4px}
 .ir-lordo span{color:var(--muted);font-size:.85rem}
@@ -2273,6 +2274,20 @@ function nomePost(n){ n=String(n||''); return /^(postazione|stampante)\b/i.test(
 // totale di una postazione = iniziali − finali + cambi carta × stampe per rotolo (null se mancano iniziali o finali)
 function totStp(x){ return x.iniziali==null || x.finali==null ? null : x.iniziali - x.finali + (x.cambi_carta||0)*(x.stampe_rotolo||180); }
 function totStpTurno(r){ const l=stampeTurno(r).filter(haStampe).map(totStp); return l.length && l.every(v=>v!=null) ? l.reduce((a,b)=>a+b,0) : null; }
+// stampe nette del periodo = contatori dei turni completi − omaggi − scarti del QR di Fay Live (scelta dell'utente 14/12/2026:
+// omaggi e scarti solo dal QR). Lo stesso QR letto su più turni (numeri di tutta la giornata) si toglie una volta sola.
+// null se nessun turno ha i contatori completi.
+function stampeNette(rr){
+  const ok=rr.map(r=>({r,stp:totStpTurno(r)})).filter(x=>x.stp!=null); if(!ok.length) return null;
+  const lorde=ok.reduce((s,x)=>s+x.stp,0), visti=new Set(); let om=0, sc=0, senzaQr=0;
+  ok.forEach(({r})=>{ const f=S.irep.fayOk ? fayTurno(r) : null;
+    if(!f){ senzaQr++; return; }
+    const k=f.testo||('id:'+f.turno_id); if(visti.has(k)) return; visti.add(k);
+    om+=Number(f.omaggi||0); sc+=Number(f.scarti||0); });
+  return { lorde, om, sc, nette:lorde-om-sc, senzaQr, turni:ok.length };
+}
+function testoNette(n){ return (n.senzaQr===n.turni ? 'totali '+n.lorde.toLocaleString('it-IT') : n.om||n.sc ? 'totali '+n.lorde.toLocaleString('it-IT')+' − '+n.om+' omaggi − '+n.sc+' scarti' : 'totali '+n.lorde.toLocaleString('it-IT')+', nessun omaggio o scarto')
+  +(n.senzaQr ? ' · '+n.senzaQr+(n.senzaQr===1?' turno':' turni')+' senza QR di Fay Live: contati interi' : ''); }
 function testoStampe(x){ const t=totStp(x);
   return 'iniziali '+(x.iniziali??'—')+' · finali '+(x.finali??'—')+' · cambi carta '+(x.cambi_carta??0)+(x.cambi_carta?' (×'+(x.stampe_rotolo||180)+')':'')
     +(t!=null?' = <b>'+t.toLocaleString('it-IT')+' stampe</b>':''); }
@@ -2379,7 +2394,7 @@ function disegnaIncassiRep(){
     <div><span>🏦 Uscite con banca</span><b class="mb">${eur(tot.usB)}</b></div>
     <div class="forte"><span>Contanti che restano</span><b>${eur(tot.resta)}</b></div>
     <div class="forte"><span>Margine con POS</span><b>${eur(tot.margine)}</b></div>
-    ${S.irep.stampeOk && rr.some(r=>totStpTurno(r)!=null)?`<div><span>🖨 Stampe</span><b>${rr.reduce((s,r)=>s+(totStpTurno(r)||0),0).toLocaleString('it-IT')}</b></div>`:''}</div>`;
+    ${(()=>{ const n=S.irep.stampeOk ? stampeNette(rr) : null; return n ? `<div><span>🖨 Stampe nette</span><b>${n.nette.toLocaleString('it-IT')}</b><small class="ir-sub"${n.senzaQr?' style="color:var(--warn,#B7791F)"':''}>${testoNette(n)}</small></div>` : ''; })()}</div>`;
   if(mancano.length) h+=`<div class="attese"><b>Report non ancora inviati (${mancano.length})</b><ul class="avvisi" style="color:var(--ink)">${mancano.map(r=>`<li>${esc(titoloRep(r))}, ${nomeGiorno(r.t.data)} ${hm(r.t.ora_inizio)}–${hm(r.t.ora_fine)} · ${esc(r.sq.filter(x=>x.a.ruolo==='S').map(x=>x.c?.nome||'?').join(', ')||'nessuno stampatore')}</li>`).join('')}</ul></div>`;
   h+='<div class="azioni" style="margin:0 0 6px"><button type="button" class="btn pri" onclick="pdfIncassiRep(\'pdf\')">📄 Esporta PDF</button><button type="button" class="btn" onclick="pdfIncassiRep(\'stampa\')">🖨️ Stampa</button></div>';
   // per giorno → evento → turno
@@ -2599,7 +2614,7 @@ async function pdfIncassiRep(modo){
   if(!R.dati || k()!==R.chiave) await caricaIncassiRep();
   if(!R.dati || k()!==R.chiave) return;
   const rr=righeIncassi(); if(!rr.length){ toast('Niente da esportare.',true); return; }
-  const tot=sommaInc(rr), ps=perSedeInc(rr), pc=perCollabInc(rr);
+  const tot=sommaInc(rr), ps=perSedeInc(rr), pc=perCollabInc(rr), nt=R.stampeOk ? stampeNette(rr) : null;
   const fmtD=d=>{ const [y,m,g]=d.split('-').map(Number); return new Date(y,m-1,g).toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short',year:'numeric'}); };
   const evSel=(S.irepEv||[]).find(e=>e.id===R.ev);
   const sede=evSel?nomeEvRep(evSel):R.ev==='piscine'?'Solo piscine':'Tutti gli eventi';
@@ -2628,7 +2643,8 @@ section{break-inside:avoid} .g{color:#6B6C70} .r{color:#C8333A} .b{color:#1E6FD9
 <tr><td>Incasso lordo</td><td><b>${eur(tot.cash+tot.pos)}</b></td><td>Contanti</td><td>${eur(tot.cash)}</td><td>POS</td><td>${eur(tot.pos)}</td></tr>
 <tr><td>% sedi</td><td>${eur(tot.perc)}</td><td>Spese</td><td>${eur(tot.spese)}</td><td>Compensi</td><td>${eur(tot.compensi)}</td></tr>
 <tr><td>Uscite in contanti</td><td>${eur(tot.usC)}</td><td>Uscite con banca</td><td>${eur(tot.usB)}</td><td></td><td></td></tr>
-<tr><td>Contanti che restano</td><td><b>${eur(tot.resta)}</b></td><td>Margine con POS</td><td><b>${eur(tot.margine)}</b></td>${R.stampeOk&&rr.some(r=>totStpTurno(r)!=null)?`<td>Stampe</td><td><b>${rr.reduce((s,r)=>s+(totStpTurno(r)||0),0).toLocaleString('it-IT')}</b></td>`:'<td></td><td></td>'}</tr></tbody></table>
+<tr><td>Contanti che restano</td><td><b>${eur(tot.resta)}</b></td><td>Margine con POS</td><td><b>${eur(tot.margine)}</b></td>${nt?`<td>Stampe nette</td><td><b>${nt.nette.toLocaleString('it-IT')}</b></td>`:'<td></td><td></td>'}</tr></tbody></table>
+${nt?`<p class="note">Stampe nette: ${esc(testoNette(nt))}.</p>`:''}
 <h2>Per giorno</h2>${giorni}
 <h2>Per evento</h2><table><thead><tr><th>Evento</th><th>Turni</th><th>Inviati</th><th>Incasso lordo</th><th>Contanti</th><th>POS</th><th>% sede</th><th>Spese</th><th>Compensi</th><th>Uscite contanti</th><th>Uscite banca</th><th>Restano</th></tr></thead><tbody>
 ${ps.map(v=>`<tr><td>${esc(v.nome)}</td><td>${v.turni}</td><td>${v.inviati}</td><td><b>${eur(v.cash+v.pos)}</b></td><td>${eur(v.cash)}</td><td>${eur(v.pos)}</td><td>${eur(v.perc)}</td><td>${eur(v.spese)}</td><td>${eur(v.compensi)}</td><td>${eur(v.usC)}</td><td>${eur(v.usB)}</td><td>${eur(v.resta)}</td></tr>`).join('')}
