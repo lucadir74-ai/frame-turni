@@ -113,6 +113,10 @@ main{max-width:1100px;margin:0 auto;padding:16px}
 .gr{display:flex;gap:10px;border-top:1px solid var(--line)}
 .gr-d{flex:0 0 6em;font-weight:700;padding:10px 0 0 4px;text-transform:capitalize}
 .gr-t{flex:1;min-width:0}
+/* giornata di oggi nell'elenco dei giorni dell'evento */
+.gr.oggi{box-shadow:inset 0 0 0 2px var(--ink);border-radius:8px;border-top-color:transparent}
+.gr.oggi+.gr{border-top-color:transparent}
+.gr .og,.griglia .og{display:inline-block;font:700 .62rem var(--fc);background:var(--ink);color:#fff;border-radius:999px;padding:1px 6px;text-transform:uppercase;letter-spacing:.03em;vertical-align:middle}
 .gr .rg{border-top:0}.gr .rg+.rg{border-top:1px dashed var(--line)}
 .rg .or{color:var(--muted);font-variant-numeric:tabular-nums;min-width:9.5em}
 .rg .pp{color:var(--muted)}
@@ -169,6 +173,8 @@ body.tab-full .griglia.schermo{position:fixed;left:0;right:0;top:40px;bottom:0;z
   body.stampa-cand .griglia th,body.stampa-cand .griglia td{padding:3px 2px;border:1px solid #bbb}
   body.stampa-cand .griglia th{white-space:normal}
   body.stampa-cand .griglia th.ev::after{display:none}
+  body.stampa-cand .griglia .oggi{background:none!important}
+  body.stampa-cand .griglia .og{display:none}
   body.stampa-cand .griglia .pisc{font-size:7.5pt}
   body.stampa-cand .griglia .nome{position:static;padding:3px 6px;font-size:10pt}
   body.stampa-cand .griglia thead{display:table-header-group}
@@ -185,6 +191,9 @@ body.tab-full .griglia.schermo{position:fixed;left:0;right:0;top:40px;bottom:0;z
 .calo .gg.off{background:#F8F8F9;cursor:default}
 .calo .gg.off:hover{border-color:var(--line)}
 .calo .gg.oggi{border-color:var(--ink)}
+/* giornata di oggi: anello nero che si vede anche sopra i bordi verde (pubblicata) e rosso (incompleta) */
+.calo .gg.oggi{outline:2px solid var(--ink);outline-offset:1px}
+.calo .num .og{font:700 .62rem var(--fc);background:var(--ink);color:#fff;border-radius:999px;padding:0 5px;text-transform:uppercase;letter-spacing:.03em;margin-right:auto;margin-left:4px}
 .calo .gg.inc,.calo .gg.inc:hover{border:2px solid var(--red);padding:3px 4px}
 .calo .num{font:700 .85rem var(--fc);display:flex;justify-content:space-between;align-items:center;gap:2px}
 .calo .num .mz{background:var(--red);color:#fff;border-radius:999px;padding:0 6px;font-size:.75rem;line-height:1.35}
@@ -327,6 +336,13 @@ body.tab-full .griglia.schermo{position:fixed;left:0;right:0;top:40px;bottom:0;z
 .griglia .pisc{font-weight:500;font-size:.72rem;color:var(--muted);margin-top:2px;line-height:1.25}
 .griglia .pisc .ore{font-variant-numeric:tabular-nums;white-space:nowrap}
 .griglia th.ev::after{content:'';display:block;height:3px;background:var(--water);border-radius:2px;margin-top:2px}
+/* colonne di oggi: un riquadro nero attorno (se oggi ci sono più colonne, un solo riquadro attorno a tutte) */
+.griglia th.oggi,.griglia td.oggi{background-color:#F6F6F7}
+.griglia th.oggi{border-top:2px solid var(--ink)}
+.griglia .oggi.og-i{border-left:2px solid var(--ink)}
+.griglia .oggi.og-f{border-right:2px solid var(--ink)}
+.griglia tr.tot td.oggi{border-bottom:2px solid var(--ink)}
+.griglia.schermo thead th.oggi,.griglia.schermo tr.tot td.oggi{background-color:#F6F6F7}
 .griglia .nome{position:sticky;left:0;background:var(--card);text-align:left;font-weight:600;padding:4px 10px;white-space:nowrap;z-index:1}
 .fx{display:flex;gap:2px;justify-content:center}
 /* tabella Candidature a schermo: scorre solo lei, in entrambe le direzioni; alta al massimo lo spazio sotto la barra
@@ -814,6 +830,17 @@ document.addEventListener('visibilitychange', async ()=>{
   await caricaMese(); disegna();
   const g2=document.querySelector('.griglia'); if(g2) g2.scrollLeft=sx; window.scrollTo(0,y);
 });
+// a mezzanotte, con la pagina aperta, il riquadro di "oggi" passa da solo al giorno nuovo
+let giornoVisto=oggi();
+setInterval(()=>{
+  if(oggi()===giornoVisto) return;
+  if(!S.me || document.visibilityState!=='visible' || document.querySelector('dialog[open]')) return;
+  giornoVisto=oggi();
+  if(S.tab!=='turni' && S.tab!=='disponibilita') return;
+  const g=document.querySelector('.griglia'), sx=g?g.scrollLeft:0, sy=g?g.scrollTop:0, y=window.scrollY;
+  disegna();
+  const g2=document.querySelector('.griglia'); if(g2){ g2.scrollLeft=sx; g2.scrollTop=sy; } window.scrollTo(0,y);
+}, 60000);
 // chiude il menu "Altre azioni" toccando fuori
 document.addEventListener('click', e=>{ document.querySelectorAll('.altre.on').forEach(a=>{ if(!a.contains(e.target)) a.classList.remove('on'); }); });
 async function cambiaMese(n){ S.mese=spostaMese(S.mese,n); await ricarica(); }
@@ -945,7 +972,8 @@ function cardEvento(e, turni, solo, lista){
       ${e?`<button class="btn pic" onclick="apriCalEvento('${e.id}')">Calendario posti</button><button class="btn pic" onclick="formEvento('${e.id}')">Modifica evento</button><details class="menu"><summary class="btn pic" aria-label="Altre azioni">⋯</summary><div class="menu-b"><button class="btn pic del" onclick="eliminaEvento('${e.id}')">Elimina evento</button></div></details>`:''}</div>`;
   if(vediTurni && turni.length) h+='<div class="ev-giorni">'+[...new Set(turni.map(t=>t.data))].map(g=>{
     const [y,m,d]=g.split('-').map(Number), giorno=new Date(y,m-1,d).toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short'});
-    return `<div class="gr"><div class="gr-d">${giorno}</div><div class="gr-t">${turni.filter(t=>t.data===g).map(rigaTurno).join('')}</div></div>`; }).join('')+'</div>';
+    const og=g===oggi();
+    return `<div class="gr ${og?'oggi':''}" data-d="${g}"><div class="gr-d">${giorno}${og?' <span class="og">oggi</span>':''}</div><div class="gr-t">${turni.filter(t=>t.data===g).map(rigaTurno).join('')}</div></div>`; }).join('')+'</div>';
   return h+'</div>';
 }
 // squadra completa = assegnati tutti i fotografi e gli stampatori richiesti (pubblicata o no)
@@ -977,8 +1005,12 @@ function apriTurno(id){
 }
 function apriEvento(k,v){ S.aperti[k]=v; vistaTurni(); }
 // tocco su una riga: la apre (e chiude quella aperta); tocco su "Chiudi": la richiude
+// Per gli eventi di più giorni in corso va direttamente alla giornata di oggi (o alla prossima con turni, se oggi non ce ne sono)
 function scegliEvento(k){ S.evSel=k; try{ localStorage.setItem('ft-evsel',k); }catch(_){} vistaTurni();
-  const c=k && document.querySelector('.evento.aperta'); if(c){ const y=c.getBoundingClientRect().top+window.scrollY-(document.querySelector('header')?.offsetHeight||0)-8; window.scrollTo(0,Math.max(0,y)); } }
+  const c=k && document.querySelector('.evento.aperta'); if(!c) return;
+  const giorni=[...c.querySelectorAll('.gr[data-d]')], o=oggi(), qui=giorni.find(x=>x.dataset.d>=o);
+  const dove = qui && qui!==giorni[0] && giorni[0].dataset.d<o ? qui : c;
+  const y=dove.getBoundingClientRect().top+window.scrollY-(document.querySelector('header')?.offsetHeight||0)-8; window.scrollTo(0,Math.max(0,y)); }
 
 function cardTurno(t){
         const p=piscinaById(t.piscina_id)||{nome:'?',importanza:1};
@@ -3105,22 +3137,24 @@ function statoCol(c,cid,soloAss){
 // così non si aggiunge per sbaglio una candidatura che poi non si vedrebbe. I conteggi diventano "in squadra".
 function tabellaCand(turniV,righe,nScelte,soloAss){
   const cols=colonneCand(turniV);
-  let h='<table><thead><tr><th class="nome">Collaboratore</th>'+cols.map(c=>{
+  // colonne di oggi: classe "oggi", più og-i sulla prima e og-f sull'ultima, per il riquadro attorno
+  const o=oggi(), cl=cols.map((c,i)=>c.data!==o?'':'oggi'+(cols[i-1]?.data!==o?' og-i':'')+(cols[i+1]?.data!==o?' og-f':''));
+  let h='<table><thead><tr><th class="nome">Collaboratore</th>'+cols.map((c,i)=>{
     const [y,mm,g]=c.data.split('-').map(Number); const wd=new Date(y,mm-1,g).toLocaleDateString('it-IT',{weekday:'short'});
     const nc=contaCol(c,soloAss);
-    return `<th class="ev" title="${esc(c.sedeLunga)}">${wd} ${g}<div class="pisc">${nScelte>1||c.turni.length>1?esc(c.sede)+'<br>':''}<span class="ore">${c.ini}–${c.fin}</span><br><span class="${nc>=c.posti?'pieno':'manca'}">${nc}/${c.posti}</span></div></th>`;
+    return `<th class="ev ${cl[i]}" title="${esc(c.sedeLunga)}">${cl[i]&&cl[i].includes('og-i')?'<span class="og">oggi</span><br>':''}${wd} ${g}<div class="pisc">${nScelte>1||c.turni.length>1?esc(c.sede)+'<br>':''}<span class="ore">${c.ini}–${c.fin}</span><br><span class="${nc>=c.posti?'pieno':'manca'}">${nc}/${c.posti}</span></div></th>`;
   }).join('')+'</tr></thead><tbody>';
   righe.forEach(p=>{
-    h+=`<tr><td class="nome">${esc(p.nome)}</td>`+cols.map(c=>{
+    h+=`<tr><td class="nome">${esc(p.nome)}</td>`+cols.map((c,i)=>{
       const {sq,k,altrove}=statoCol(c,p.id,soloAss);
-      if(soloAss && !sq) return '<td><div class="fx"><button disabled style="cursor:default"></button></div></td>';
+      if(soloAss && !sq) return '<td class="'+cl[i]+'"><div class="fx"><button disabled style="cursor:default"></button></div></td>';
       const tit = sq ? 'In squadra'+(c.turni.length>1?': tocca per aprire il giorno':'') : altrove ? testoAltrove(altrove) : k ? 'Candidato: tocca per togliere' : 'Tocca per candidare'+(c.turni.length>1?' (vale per '+c.sedeLunga+')':'');
-      return `<td><div class="fx"><button class="${sq?'sq':k?'si':''} ${altrove?'altrove':''}" title="${esc(tit)}" onclick="toggleCandCol('${p.id}','${c.ids.join(',')}')">${sq?'★':k?'✓':''}</button></div></td>`;
+      return `<td class="${cl[i]}"><div class="fx"><button class="${sq?'sq':k?'si':''} ${altrove?'altrove':''}" title="${esc(tit)}" onclick="toggleCandCol('${p.id}','${c.ids.join(',')}')">${sq?'★':k?'✓':''}</button></div></td>`;
     }).join('')+'</tr>';
   });
   // ultima riga: totale candidati per colonna (ripetuto in fondo, comodo sulla stampa)
-  h+=`<tr class="tot"><td class="nome">${soloAss?'In squadra':'Candidati'}</td>`+cols.map(c=>{
-    const nc=contaCol(c,soloAss); return `<td class="${nc>=c.posti?'pieno':'manca'}">${nc}</td>`;
+  h+=`<tr class="tot"><td class="nome">${soloAss?'In squadra':'Candidati'}</td>`+cols.map((c,i)=>{
+    const nc=contaCol(c,soloAss); return `<td class="${nc>=c.posti?'pieno':'manca'} ${cl[i]}">${nc}</td>`;
   }).join('')+'</tr>';
   return h+'</tbody></table>';
 }
@@ -3396,7 +3430,7 @@ function calendarioCand(turni){
     const fab = !fb.posti ? '' : inc
       ? `<div class="fab ko" title="${esc(testoManca(fb))}"><span class="lg">mancano <b>${fb.manca}</b> su ${fb.posti}</span><span class="sm"><b>${fb.manca}</b>/${fb.posti}</span></div>`
       : `<div class="fab ${assegnata?'ok':'neu'}" title="Servono ${fb.posti} persone${assegnata?': squadre assegnate':': candidati sufficienti, squadre ancora da completare'}${pubblicata?' e pubblicate':''}"><span class="lg">servono ${fb.posti}${sp}</span><span class="sm">${fb.posti}${sp}</span></div>`;
-    h+=`<div class="gg ${tg.length?'':'off'} ${d===o?'oggi':''} ${inc?'inc':''} ${pubblicata&&!inc?'pubb':''} ${eventoCompleto(tv)?'completo':''}"${tg.length?`onclick="giornoCand('${d}')" role="button" tabindex="0"`:''}><div class="num">${g}</div>${fab}`
+    h+=`<div class="gg ${tg.length?'':'off'} ${d===o?'oggi':''} ${inc?'inc':''} ${pubblicata&&!inc?'pubb':''} ${eventoCompleto(tv)?'completo':''}"${tg.length?`onclick="giornoCand('${d}')" role="button" tabindex="0"`:''}><div class="num">${g}${d===o?'<span class="og">oggi</span>':''}</div>${fab}`
       + tg.map(t=>{
           const p=piscinaById(t.piscina_id)||{nome:'?'}; const k=S.cand.filter(x=>x.turno_id===t.id); const posti=(t.fotografi||0)+(t.stampatori||0);
           const nomi=k.map(x=>{ const sq=S.ass.some(a=>a.turno_id===t.id&&a.collaboratore_id===x.collaboratore_id); return (sq?'★':'')+esc(nomeC(x.collaboratore_id).split(' ')[0]); });
