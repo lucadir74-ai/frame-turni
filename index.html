@@ -63,15 +63,32 @@ main{max-width:1100px;margin:0 auto;padding:16px}
 .ev-tab.completo[aria-pressed=true]{background:var(--ok);border-color:var(--ok)}
 .rg.completo{background:#EEF8F2}
 .rg.completo:hover{background:#E3F3E9}
-.ev-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:2px 0 10px;margin-bottom:6px}
-.ev-acapo{flex-basis:100%;height:0}
-.ev-tab.pass-t{border-style:dashed;color:var(--muted)}
-.ev-tab.pass{opacity:.75}
-.ev-tab.pass[aria-pressed=true],.ev-tab.pass-t[aria-pressed=true]{opacity:1;color:#fff}
+/* elenco compatto degli eventi: una riga per evento, toccandola si apre */
+.ev-gr{font:700 .78rem var(--fc);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:16px 2px 6px}
+.ev-lista>.ev-gr:first-child{margin-top:4px}
+.ev-riga{display:grid;grid-template-columns:10px minmax(0,1fr) auto auto 14px;align-items:center;gap:6px 12px;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-left:6px solid var(--c);border-radius:10px;padding:11px 12px;margin-bottom:6px;font:inherit;color:var(--ink);cursor:pointer}
+.ev-riga:hover{border-color:var(--c)}
+.ev-riga i{width:10px;height:10px;border-radius:50%;background:var(--c)}
+.ev-riga .nm{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev-riga .dt{color:var(--muted);font-size:.9rem;white-space:nowrap}
+.ev-riga .st{font-size:.88rem;font-weight:600;white-space:nowrap;text-align:right}
+.ev-riga .ok{color:var(--ok)}.ev-riga .wa{color:var(--warn)}.ev-riga .ko{color:var(--red)}.ev-riga .mu{color:var(--muted);font-weight:500}
+.ev-riga .chev{color:var(--muted);font-size:1.2rem}
+.ev-riga.completo{background:#EEF8F1}
+@media (max-width:640px){
+  .ev-riga{grid-template-columns:10px auto minmax(0,1fr) 14px;gap:2px 10px;padding:9px 10px}
+  .ev-riga i{grid-row:1}
+  .ev-riga .nm{grid-column:2/4;grid-row:1}
+  .ev-riga .dt{grid-column:2;grid-row:2;font-size:.85rem}
+  .ev-riga .st{grid-column:3;grid-row:2;text-align:left;font-size:.85rem;overflow:hidden;text-overflow:ellipsis}
+  .ev-riga .chev{grid-column:4;grid-row:1/span 2}
+}
+.evento.aperta{margin:4px 0 14px;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+.ev-chiudi{flex:none;align-self:flex-start}
 .ev-passati{margin-top:18px}
-.ev-passati>summary{cursor:pointer;font-weight:700;color:var(--muted);padding:10px 4px;border-top:1px dashed var(--line);list-style-position:inside}
+.ev-passati>summary{cursor:pointer;font-weight:700;color:var(--muted);padding:10px 4px;border-top:1px dashed var(--line)}
 .ev-passati[open]>summary{margin-bottom:8px}
-.ev-passati .evento{opacity:.85}
+.ev-passati .ev-riga{opacity:.8}
 .ev-tab{flex:none;display:inline-flex;align-items:center;gap:7px;background:var(--card);border:1px solid var(--line);border-radius:99px;padding:6px 14px;font-weight:600;font-size:.9rem;white-space:nowrap;color:var(--ink);cursor:pointer}
 .ev-tab i{width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}
 .ev-tab small{font-weight:500;color:var(--muted)}
@@ -835,40 +852,67 @@ function vistaTurni(){
   const eventi=[...(S.eventi||[])].sort((x,y)=>x.data_inizio.localeCompare(y.data_inizio));
   const senza=S.turni.filter(t=>!t.evento_id || !eventi.some(e=>e.id===t.evento_id));
   if(!eventi.length && !senza.length){ m.innerHTML=h+'<div class="vuoto">Nessun evento in questo mese. Crea il primo con “Nuovo evento”.</div>'; return; }
-  // eventi passati (finiti prima di oggi): in fondo, raccolti in "Passati". Se nel mese sono tutti passati (mese vecchio) si vedono normali.
-  const o=oggi(), passati=eventi.filter(e=>e.data_fine<o), attuali=eventi.filter(e=>e.data_fine>=o);
+  // ELENCO COMPATTO: una riga per evento; toccandola si apre (uno alla volta) con turni e tasti.
+  // Diviso per periodo secondo il giorno dell'evento più vicino a oggi; i passati in fondo, chiusi
+  // (se nel mese sono tutti passati, cioè un mese vecchio, si vedono normali senza la sezione).
+  let sel=S.evSel; if(sel===undefined){ try{ sel=localStorage.getItem('ft-evsel')||''; }catch(_){ sel=''; } }
+  S.evSel=sel;   // l'evento aperto resta aperto anche ricaricando o cambiando mese (se in quel mese c'è)
+  const o=oggi(), domani=piuGiorni(o,1);
+  const dow=(new Date(o+'T12:00:00Z').getUTCDay()+6)%7, finSett=piuGiorni(o,6-dow), finProx=piuGiorni(finSett,7);
+  const passati=eventi.filter(e=>e.data_fine<o), attuali=eventi.filter(e=>e.data_fine>=o);
   const separa = passati.length>0 && (attuali.length>0 || senza.length>0);
-  const sopra = separa ? attuali : eventi, sotto = separa ? passati : [];
-  // tasti per vedere un evento alla volta (oppure tutti, oppure solo i passati); vanno a capo, niente scorrimento
-  const chiavi=[...eventi.map(e=>e.id), ...(senza.length?['senza']:[]), ...(separa?['passati']:[])];
-  let sel=S.evSel; if(sel===undefined){ try{ sel=localStorage.getItem('ft-evsel')||'tutti'; }catch(_){ sel='tutti'; } }
-  S.evSel=sel;   // la scelta resta anche cambiando mese: se l'evento qui non c'è, si vedono tutti
-  if(sel!=='tutti' && !chiavi.includes(sel)) sel='tutti';
-  const selPassato = sel==='passati' || sotto.some(e=>e.id===sel);
-  if(chiavi.length>1){
-    const tab=(k,nome,col,n,ok,cls='')=>`<button class="ev-tab ${ok?'completo':''} ${cls}" style="--c:${col}" aria-pressed="${sel===k}" onclick="scegliEvento('${k}')">${col?'<i></i>':''}${ok?'✓ ':''}${esc(nome)}${n!=null?` <small>${n}</small>`:''}</button>`;
-    const tabEv=(e,cls)=>{ const p=piscinaById(e.piscina_id)||{nome:'?'}, tt=S.turni.filter(t=>t.evento_id===e.id); return tab(e.id, e.nome||p.nome, coloreSede(p), tt.length, eventoCompleto(tt.filter(t=>!t.annullato)), cls); };
-    h+='<div class="ev-tabs" role="toolbar" aria-label="Scegli evento">'+tab('tutti','Tutti','',null)
-      +sopra.map(e=>tabEv(e,'')).join('')
-      +(senza.length?tab('senza','Turni senza evento','var(--grigio)',senza.length):'')
-      +(separa?tab('passati',(selPassato?'▾ ':'▸ ')+'Passati','',passati.length,false,'pass-t'):'')
-      // i singoli eventi passati compaiono solo aprendo "Passati"
-      +(separa && selPassato?'<span class="ev-acapo"></span>'+sotto.map(e=>tabEv(e,'pass')).join(''):'')+'</div>';
+  const gruppi=[['Oggi e domani',[]],['Questa settimana',[]],['Prossima settimana',[]],['Più avanti',[]]];
+  const vicino=e=>e.data_inizio<=o ? o : e.data_inizio;   // in corso = oggi
+  for(const e of (separa?attuali:eventi)){
+    const d=vicino(e), i = !separa && e.data_fine<o ? 3 : d<=domani ? 0 : d<=finSett ? 1 : d<=finProx ? 2 : 3;
+    gruppi[i][1].push(e);
   }
-  const tutti=sel==='tutti';
-  sopra.forEach(e=>{ if(tutti||sel===e.id) h+=cardEvento(e, S.turni.filter(t=>t.evento_id===e.id), !tutti); });
-  if(senza.length && (tutti||sel==='senza')) h+=cardEvento(null, senza, !tutti);
-  // in "Tutti" i passati stanno in fondo, chiusi; in "Passati" si vedono solo loro
-  if(sotto.length && tutti) h+=`<details class="ev-passati"${S.passatiAperti?' open':''} ontoggle="S.passatiAperti=this.open"><summary>Eventi passati (${sotto.length})</summary>`
-    +sotto.map(e=>cardEvento(e, S.turni.filter(t=>t.evento_id===e.id), false)).join('')+'</details>';
-  sotto.forEach(e=>{ if(sel==='passati'||sel===e.id) h+=cardEvento(e, S.turni.filter(t=>t.evento_id===e.id), sel===e.id); });
+  gruppi.forEach(g=>g[1].sort((x,y)=>vicino(x).localeCompare(vicino(y)) || x.data_inizio.localeCompare(y.data_inizio)));
+  // mese vecchio (tutti passati): niente titoli di gruppo, solo l'elenco
+  const conTitoli = passati.length<eventi.length;
+  const riga=e=>sel===e.id ? cardEvento(e, S.turni.filter(t=>t.evento_id===e.id), true, true) : rigaEvento(e, S.turni.filter(t=>t.evento_id===e.id));
+  h+='<div class="ev-lista">';
+  for(const [tit,ev] of gruppi) if(ev.length) h+=(conTitoli?`<div class="ev-gr">${tit}</div>`:'')+ev.map(riga).join('');
+  if(senza.length) h+= sel==='senza' ? cardEvento(null, senza, true, true) : rigaEvento(null, senza);
+  if(separa){ const aperto = S.passatiAperti || passati.some(e=>e.id===sel);
+    h+=`<details class="ev-passati"${aperto?' open':''} ontoggle="S.passatiAperti=this.open"><summary>Eventi passati (${passati.length})</summary>`
+      +[...passati].sort((x,y)=>y.data_fine.localeCompare(x.data_fine)).map(riga).join('')+'</details>'; }
+  h+='</div>';
   m.innerHTML=h;
+}
+function piuGiorni(d,n){ const x=new Date(d+'T12:00:00Z'); x.setUTCDate(x.getUTCDate()+n); return x.toISOString().slice(0,10); }
+// stato di un evento, usato dalla riga compatta e dalla scheda aperta
+function statoEvento(turni){
+  const validi=turni.filter(t=>!t.annullato), o=oggi();
+  const giorniFut=[...new Set(validi.map(t=>t.data))].filter(d=>d>=o).sort();
+  const scoperte=giorniFut.filter(d=>{ const fb=fabbisognoGiorno(validi.filter(t=>t.data===d), S.turni.filter(t=>t.data===d && !validi.includes(t))); return fb.manca>0; });
+  return { validi, giorniFut, scoperte, pubb:validi.filter(t=>t.pubblicato).length, completo:eventoCompleto(validi) };
+}
+function periodoBreve(e){
+  const f=(d,mese)=>{ const [y,m,g]=d.split('-').map(Number); return new Date(y,m-1,g).toLocaleDateString('it-IT',mese?{weekday:'short',day:'numeric',month:'short'}:{weekday:'short',day:'numeric'}); };
+  if(e.data_inizio===e.data_fine) return f(e.data_inizio,true);
+  const [, m1, g1]=e.data_inizio.split('-'), [, m2]=e.data_fine.split('-');
+  return (m1===m2 ? +g1 : f(e.data_inizio,true))+'–'+f(e.data_fine,true).replace(/^\S+ /,'');
+}
+function rigaEvento(e, turni){
+  const p = piscinaById(e ? e.piscina_id : turni[0]?.piscina_id) || {nome:'?'};
+  const key = e ? e.id : 'senza';
+  const st=statoEvento(turni), daPubb=st.validi.length-st.pubb;
+  let stato;
+  if(!st.validi.length) stato = turni.length ? '<span class="ko">annullato</span>' : '<span class="mu">nessun turno</span>';
+  else if(st.completo) stato = '<span class="ok">✓ completo</span>'+(daPubb?` <span class="mu">· ${daPubb} da pubblicare</span>`:'');
+  else if(st.scoperte.length) stato = `<span class="wa">⚠ ${st.scoperte.length===1?'1 giorno scoperto':st.scoperte.length+' giorni scoperti'}</span>`;
+  else if(e && e.data_fine<oggi()) stato = '<span class="mu">concluso</span>';
+  else stato = '<span class="mu">squadre da completare</span>';
+  return `<button type="button" class="ev-riga ${st.completo?'completo':''}" style="--c:${e?coloreSede(p):'var(--grigio)'}" onclick="scegliEvento('${key}')">
+    <i></i><span class="nm">${esc(e ? (e.nome||p.nome) : 'Turni senza evento')}</span><span class="dt">${e?periodoBreve(e):turni.length+' turni'}</span><span class="st">${stato}</span><span class="chev">›</span></button>`;
 }
 function periodoEvento(e){
   const f=d=>{ const [y,m,g]=d.split('-').map(Number); return new Date(y,m-1,g).toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short'}); };
   return e.data_inizio===e.data_fine ? f(e.data_inizio) : 'dal '+f(e.data_inizio)+' al '+f(e.data_fine);
 }
-function cardEvento(e, turni, solo){
+// lista=true: scheda aperta dall'elenco compatto (turni sempre visibili, tasto "Chiudi" al posto di Mostra/Nascondi turni)
+function cardEvento(e, turni, solo, lista){
   const p = piscinaById(e ? e.piscina_id : turni[0]?.piscina_id) || {nome:'?'};
   const key = e ? e.id : 'senza';
   if(!S.aperti) S.aperti={};
@@ -886,18 +930,20 @@ function cardEvento(e, turni, solo){
   const pubb=validi.filter(t=>t.pubblicato).length;
   const fasce=e ? testoFasce(e) : '';
   const completo=eventoCompleto(validi);
-  let h=`<div class="evento ${completo?'completo':''}" style="--c:${coloreSede(p)}">
+  const vediTurni = lista || aperto;
+  let h=`<div class="evento ${completo?'completo':''} ${lista?'aperta':''}" style="--c:${coloreSede(p)}">
     <div class="ev-head"><div><b>${esc(e?.nome||p.nome)}</b>${completo?`<span class="ev-ok">✓ Squadre e postazioni complete${pubb<validi.length?' · da pubblicare':''}</span>`:''}${e && e.nome && e.nome!==p.nome?` <span class="note">${esc(p.nome)}</span>`:''}
       <div class="note">${e?periodoEvento(e)+(fasce?' · '+fasce:'')+' · '+e.fotografi+' foto + '+e.stampatori+' stampa':'Turni senza evento'}</div>
-      ${e && !S.postMancanti?`<div class="note">🖨 Postazioni: ${postDiEvento(e).length?testoPostEvento(e)+(!haCentrale(e)?' · <span style="color:var(--warn)">nessuna centrale</span>':''):'<span style="color:var(--warn)">nessuna assegnata</span>'}</div>`:''}</div></div>
+      ${e && !S.postMancanti?`<div class="note">🖨 Postazioni: ${postDiEvento(e).length?testoPostEvento(e)+(!haCentrale(e)?' · <span style="color:var(--warn)">nessuna centrale</span>':''):'<span style="color:var(--warn)">nessuna assegnata</span>'}</div>`:''}</div>
+      ${lista?`<button type="button" class="btn pic ev-chiudi" onclick="scegliEvento('')">Chiudi ▴</button>`:''}</div>
     <div class="ev-stat"><span>${turni.length} turni questo mese</span>${validi.length?`${statCand}<span>squadre pubblicate ${pubb}/${validi.length}</span>`:''}${ann?`<span class="ko">annullati ${ann}</span>`:''}</div>
-    <div class="azioni"><button class="btn pic ${aperto?'':'pri'}" onclick="apriEvento('${key}',${!aperto})">${aperto?'Nascondi turni':'Mostra turni'}</button>
+    <div class="azioni">${lista?'':`<button class="btn pic ${aperto?'':'pri'}" onclick="apriEvento('${key}',${!aperto})">${aperto?'Nascondi turni':'Mostra turni'}</button>`}
       ${e && validi.length>pubb?`<button class="btn pic pri" onclick="pubblicaEvento('${e.id}')">Pubblica squadre (${validi.length-pubb})</button>`:''}
       ${e && validi.length?`<button class="btn pic" onclick="avvisaEvento('${e.id}')">Avvisa su WhatsApp</button><button class="btn pic" onclick="gruppoEvento('${e.id}')" title="Crea o aggiorna in Fay Chat il gruppo con chi è in squadra, con indirizzo, orari e postazioni">Gruppo chat</button>`:''}${e && pubb?`<button class="btn pic" onclick="ritiraEvento('${e.id}')">Ritira squadre (${pubb})</button>`:''}
       ${e?`<button class="btn pic ${e.mostra_colleghi?'pri':''}" aria-pressed="${!!e.mostra_colleghi}" title="Se acceso, chi è in squadra vede chi lavora con lui quel giorno" onclick="colleghiEvento('${e.id}')">Colleghi visibili: ${e.mostra_colleghi?'sì':'no'}</button><button class="btn pic ${e.squadre_pubbliche?'pri':''}" aria-pressed="${!!e.squadre_pubbliche}" title="Se acceso, nel calendario tutti i collaboratori vedono la scheda Squadre con tutti i turni dell'evento e chi c'è" onclick="squadrePerTutti('${e.id}')">Squadre per tutti: ${e.squadre_pubbliche?'sì':'no'}</button>`:''}
       ${e && !S.postMancanti?`<button class="btn pic" onclick="formPostEvento('${e.id}')">Postazioni (${postDiEvento(e).length})</button>`:''}
       ${e?`<button class="btn pic" onclick="apriCalEvento('${e.id}')">Calendario posti</button><button class="btn pic" onclick="formEvento('${e.id}')">Modifica evento</button><details class="menu"><summary class="btn pic" aria-label="Altre azioni">⋯</summary><div class="menu-b"><button class="btn pic del" onclick="eliminaEvento('${e.id}')">Elimina evento</button></div></details>`:''}</div>`;
-  if(aperto && turni.length) h+='<div class="ev-giorni">'+[...new Set(turni.map(t=>t.data))].map(g=>{
+  if(vediTurni && turni.length) h+='<div class="ev-giorni">'+[...new Set(turni.map(t=>t.data))].map(g=>{
     const [y,m,d]=g.split('-').map(Number), giorno=new Date(y,m-1,d).toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short'});
     return `<div class="gr"><div class="gr-d">${giorno}</div><div class="gr-t">${turni.filter(t=>t.data===g).map(rigaTurno).join('')}</div></div>`; }).join('')+'</div>';
   return h+'</div>';
@@ -930,7 +976,9 @@ function apriTurno(id){
   document.getElementById('dlg').dataset.tipo='turno';
 }
 function apriEvento(k,v){ S.aperti[k]=v; vistaTurni(); }
-function scegliEvento(k){ S.evSel=k; try{ localStorage.setItem('ft-evsel',k); }catch(_){} vistaTurni(); window.scrollTo(0,0); }
+// tocco su una riga: la apre (e chiude quella aperta); tocco su "Chiudi": la richiude
+function scegliEvento(k){ S.evSel=k; try{ localStorage.setItem('ft-evsel',k); }catch(_){} vistaTurni();
+  const c=k && document.querySelector('.evento.aperta'); if(c){ const y=c.getBoundingClientRect().top+window.scrollY-(document.querySelector('header')?.offsetHeight||0)-8; window.scrollTo(0,Math.max(0,y)); } }
 
 function cardTurno(t){
         const p=piscinaById(t.piscina_id)||{nome:'?',importanza:1};
