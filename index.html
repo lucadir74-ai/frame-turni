@@ -1178,7 +1178,7 @@ function formEvento(id){
       <label class="campo"><span>Fotografi richiesti</span><input type="number" min="0" max="30" name="fotografi" value="${e.fotografi}"></label>
       <label class="campo"><span>Stampatori richiesti</span><input type="number" min="1" max="30" name="stampatori" value="${e.stampatori}"></label></div>
     <label class="campo"><span>Note</span><textarea name="note" rows="2">${esc(e.note||'')}</textarea></label>
-    <p class="note">Le modifiche valgono per tutti i giorni dell'evento. I giorni che avete cambiato a mano (orari, posti chiusi, mezza giornata o tutto il giorno) restano come sono. Allungando il periodo si aggiungono i giorni nuovi; accorciandolo si eliminano quelli fuori, con candidature e squadre.</p>`,
+    <p class="note">Le modifiche valgono per tutti i giorni dell'evento. I giorni che avete cambiato a mano (orari, posti chiusi, mezza giornata o tutto il giorno) restano come sono. Allungando il periodo si aggiungono i giorni nuovi; accorciandolo si eliminano quelli fuori, con candidature e squadre. Passando da “solo mattina” a “solo pomeriggio” (o al contrario) i turni cambiano orario e tengono squadre e candidati.</p>`,
   async f=>{
     const d1=f.d1.value, d2=f.d2.value;
     if(!d1||!d2||d2<d1){ toast('Controlla le date.',true); return false; }
@@ -1199,11 +1199,17 @@ function formEvento(id){
       for(const [d,tg] of Object.entries(perGiorno))
         if(tg.every(comeEvento) && tg.map(fasciaT).sort().join('')===chiavi) giorniStd.add(d);
     }
-    // 1. turni da eliminare: fuori dal nuovo periodo; di una fascia tolta (stessa modalità); dei giorni standard se cambia la modalità
+    // da "solo mattina" a "solo pomeriggio" (o al contrario): i turni non si cancellano, si spostano di orario con squadra e candidati
+    const kVecchie=Object.keys(vecchie), kNuove=Object.keys(nf);
+    const scambio = !cambioModo && kVecchie.length===1 && kNuove.length===1 && kVecchie[0]!==kNuove[0] ? { da:kVecchie[0], a:kNuove[0] } : null;
+    // 1. turni da eliminare: fuori dal nuovo periodo; di una fascia tolta (stessa modalità, salvo lo scambio); dei giorni standard se cambia la modalità
     const via=turni.filter(t=>t.data<d1||t.data>d2
-      || (!cambioModo && vecchie[fasciaT(t)] && !nf[fasciaT(t)])
+      || (!cambioModo && !scambio && vecchie[fasciaT(t)] && !nf[fasciaT(t)])
       || (cambioModo && giorniStd.has(t.data)));
     const restano=turni.filter(t=>!via.includes(t));
+    // turni da spostare nello scambio: quelli che avevano ancora l'orario dell'evento (quelli cambiati a mano restano com'erano)
+    let sposta = scambio ? restano.filter(t=>fasciaT(t)===scambio.da && hm(t.ora_inizio)===vecchie[scambio.da][0] && hm(t.ora_fine)===vecchie[scambio.da][1]) : [];
+    const aManoScambio = scambio ? restano.filter(t=>fasciaT(t)===scambio.da && !sposta.includes(t)).length : 0;
     // 2. orari: solo i turni che avevano ancora l'orario dell'evento
     const aggOrari={M:[],P:[],G:[]};
     if(!cambioModo) for(const k of ['M','P','G']) if(nf[k] && vecchie[k] && (nf[k][0]!==vecchie[k][0]||nf[k][1]!==vecchie[k][1]))
@@ -1218,19 +1224,23 @@ function formEvento(id){
     const nuovi=[];
     for(const d of dateTra(d1,d2)) for(const k of ['M','G','P']){ if(!nf[k]) continue;
       const fuori = d<e.data_inizio || d>e.data_fine;
-      const serve = fuori || (cambioModo ? giorniStd.has(d) : !vecchie[k]);
+      // nello scambio i giorni del vecchio periodo hanno già il turno spostato: si creano solo i giorni aggiunti
+      const serve = fuori || (cambioModo ? giorniStd.has(d) : (scambio ? false : !vecchie[k]));
       if(!serve) continue;
       const nt={piscina_id:sede, evento_id:id, data:d, ora_inizio:nf[k][0], ora_fine:nf[k][1], fotografi:nfot, stampatori:nsta};
       if(restano.some(t=>t.data===d && siSovrappone(t,nt))) continue;
       nuovi.push(nt);
     }
     // turni di altri eventi nella stessa sede, giorno e ora: si saltano
-    let saltati=0;
-    if(nuovi.length){
-      const es=await sb.from('tp_turni').select('data,ora_inizio').eq('piscina_id',sede).gte('data',d1).lte('data',d2).neq('evento_id',id);
+    let saltati=0, nonSpostati=0;
+    if(nuovi.length || sposta.length){
+      const es=await sb.from('tp_turni').select('data,ora_inizio,ora_fine').eq('piscina_id',sede).gte('data',d1).lte('data',d2).neq('evento_id',id);
       if(errore(es.error)) return false;
       const gia=new Set(es.data.map(x=>x.data+'|'+hm(x.ora_inizio)));
       const prima=nuovi.length; for(let i=nuovi.length-1;i>=0;i--) if(gia.has(nuovi[i].data+'|'+nuovi[i].ora_inizio)) nuovi.splice(i,1); saltati=prima-nuovi.length;
+      // un turno non si sposta sopra un turno di un altro evento nella stessa sede e ora: resta dov'è
+      if(sposta.length){ const dest={ora_inizio:nf[scambio.a][0], ora_fine:nf[scambio.a][1]};
+        const n0=sposta.length; sposta=sposta.filter(t=>!es.data.some(x=>x.data===t.data && siSovrappone(x,dest))); nonSpostati=n0-sposta.length; }
     }
     // riepilogo e conferma
     const righe=[];
@@ -1238,6 +1248,9 @@ function formEvento(id){
       righe.push('elimino '+via.length+' turni'+(c.cand||c.ass?' (con '+c.cand+' candidature e '+c.ass+' persone in squadra)':'')); }
     if(nuovi.length) righe.push('aggiungo '+nuovi.length+' turni'+(saltati?' (ne salto '+saltati+' già occupati da un altro evento)':''));
     const nOr=aggOrari.M.length+aggOrari.P.length+aggOrari.G.length; if(nOr) righe.push('cambio l\'orario di '+nOr+' turni');
+    if(scambio && (sposta.length||aManoScambio||nonSpostati)) righe.push('sposto '+sposta.length+' turni '+(scambio.da==='M'?'dalla mattina al pomeriggio':'dal pomeriggio alla mattina')+' ('+nf[scambio.a].join('–')+') tenendo squadre e candidati: avvisa i ragazzi del nuovo orario'
+      +(aManoScambio?' (i '+aManoScambio+' turni con l\'orario cambiato a mano restano com\'erano)':'')
+      +(nonSpostati?' (ne lascio '+nonSpostati+' com\'erano: a quell\'ora la sede ha già un turno di un altro evento)':''));
     if(aggF.length||aggS.length) righe.push('cambio i posti di '+new Set([...aggF,...aggS]).size+' turni');
     if(sede!==e.piscina_id) righe.push('sposto tutti i turni nella sede '+(piscinaById(sede)||{nome:'?'}).nome);
     if(cambioModo){ const aMano=new Set(restano.filter(t=>t.data>=d1&&t.data<=d2).map(t=>t.data)).size;
@@ -1246,6 +1259,7 @@ function formEvento(id){
     // esecuzione
     if(via.length && !await aBlocchi(via.map(t=>t.id), p=>sb.from('tp_turni').delete().in('id',p))) return false;
     for(const k of ['M','P','G']) if(aggOrari[k].length && !await aBlocchi(aggOrari[k], p=>sb.from('tp_turni').update({ora_inizio:nf[k][0],ora_fine:nf[k][1]}).in('id',p))) return false;
+    if(sposta.length && !await aBlocchi(sposta.map(t=>t.id), p=>sb.from('tp_turni').update({ora_inizio:nf[scambio.a][0],ora_fine:nf[scambio.a][1]}).in('id',p))) return false;
     if(aggF.length && !await aBlocchi(aggF, p=>sb.from('tp_turni').update({fotografi:nfot}).in('id',p))) return false;
     if(aggS.length && !await aBlocchi(aggS, p=>sb.from('tp_turni').update({stampatori:nsta}).in('id',p))) return false;
     if(sede!==e.piscina_id && !await aBlocchi(restano.map(t=>t.id), p=>sb.from('tp_turni').update({piscina_id:sede}).in('id',p))) return false;
