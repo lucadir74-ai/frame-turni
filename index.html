@@ -63,7 +63,15 @@ main{max-width:1100px;margin:0 auto;padding:16px}
 .ev-tab.completo[aria-pressed=true]{background:var(--ok);border-color:var(--ok)}
 .rg.completo{background:#EEF8F2}
 .rg.completo:hover{background:#E3F3E9}
-.ev-tabs{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;margin-bottom:6px;scrollbar-width:thin}
+.ev-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:2px 0 10px;margin-bottom:6px}
+.ev-acapo{flex-basis:100%;height:0}
+.ev-tab.pass-t{border-style:dashed;color:var(--muted)}
+.ev-tab.pass{opacity:.75}
+.ev-tab.pass[aria-pressed=true],.ev-tab.pass-t[aria-pressed=true]{opacity:1;color:#fff}
+.ev-passati{margin-top:18px}
+.ev-passati>summary{cursor:pointer;font-weight:700;color:var(--muted);padding:10px 4px;border-top:1px dashed var(--line);list-style-position:inside}
+.ev-passati[open]>summary{margin-bottom:8px}
+.ev-passati .evento{opacity:.85}
 .ev-tab{flex:none;display:inline-flex;align-items:center;gap:7px;background:var(--card);border:1px solid var(--line);border-radius:99px;padding:6px 14px;font-weight:600;font-size:.9rem;white-space:nowrap;color:var(--ink);cursor:pointer}
 .ev-tab i{width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}
 .ev-tab small{font-weight:500;color:var(--muted)}
@@ -827,21 +835,34 @@ function vistaTurni(){
   const eventi=[...(S.eventi||[])].sort((x,y)=>x.data_inizio.localeCompare(y.data_inizio));
   const senza=S.turni.filter(t=>!t.evento_id || !eventi.some(e=>e.id===t.evento_id));
   if(!eventi.length && !senza.length){ m.innerHTML=h+'<div class="vuoto">Nessun evento in questo mese. Crea il primo con “Nuovo evento”.</div>'; return; }
-  // tasti per vedere un evento alla volta (oppure tutti)
-  const chiavi=[...eventi.map(e=>e.id), ...(senza.length?['senza']:[])];
+  // eventi passati (finiti prima di oggi): in fondo, raccolti in "Passati". Se nel mese sono tutti passati (mese vecchio) si vedono normali.
+  const o=oggi(), passati=eventi.filter(e=>e.data_fine<o), attuali=eventi.filter(e=>e.data_fine>=o);
+  const separa = passati.length>0 && (attuali.length>0 || senza.length>0);
+  const sopra = separa ? attuali : eventi, sotto = separa ? passati : [];
+  // tasti per vedere un evento alla volta (oppure tutti, oppure solo i passati); vanno a capo, niente scorrimento
+  const chiavi=[...eventi.map(e=>e.id), ...(senza.length?['senza']:[]), ...(separa?['passati']:[])];
   let sel=S.evSel; if(sel===undefined){ try{ sel=localStorage.getItem('ft-evsel')||'tutti'; }catch(_){ sel='tutti'; } }
   S.evSel=sel;   // la scelta resta anche cambiando mese: se l'evento qui non c'è, si vedono tutti
   if(sel!=='tutti' && !chiavi.includes(sel)) sel='tutti';
+  const selPassato = sel==='passati' || sotto.some(e=>e.id===sel);
   if(chiavi.length>1){
-    const tab=(k,nome,col,n,ok)=>`<button class="ev-tab ${ok?'completo':''}" style="--c:${col}" aria-pressed="${sel===k}" onclick="scegliEvento('${k}')">${col?'<i></i>':''}${ok?'✓ ':''}${esc(nome)}${n!=null?` <small>${n}</small>`:''}</button>`;
+    const tab=(k,nome,col,n,ok,cls='')=>`<button class="ev-tab ${ok?'completo':''} ${cls}" style="--c:${col}" aria-pressed="${sel===k}" onclick="scegliEvento('${k}')">${col?'<i></i>':''}${ok?'✓ ':''}${esc(nome)}${n!=null?` <small>${n}</small>`:''}</button>`;
+    const tabEv=(e,cls)=>{ const p=piscinaById(e.piscina_id)||{nome:'?'}, tt=S.turni.filter(t=>t.evento_id===e.id); return tab(e.id, e.nome||p.nome, coloreSede(p), tt.length, eventoCompleto(tt.filter(t=>!t.annullato)), cls); };
     h+='<div class="ev-tabs" role="toolbar" aria-label="Scegli evento">'+tab('tutti','Tutti','',null)
-      +eventi.map(e=>{ const p=piscinaById(e.piscina_id)||{nome:'?'}, tt=S.turni.filter(t=>t.evento_id===e.id); return tab(e.id, e.nome||p.nome, coloreSede(p), tt.length, eventoCompleto(tt.filter(t=>!t.annullato))); }).join('')
-      +(senza.length?tab('senza','Turni senza evento','var(--grigio)',senza.length):'')+'</div>';
+      +sopra.map(e=>tabEv(e,'')).join('')
+      +(senza.length?tab('senza','Turni senza evento','var(--grigio)',senza.length):'')
+      +(separa?tab('passati',(selPassato?'▾ ':'▸ ')+'Passati','',passati.length,false,'pass-t'):'')
+      // i singoli eventi passati compaiono solo aprendo "Passati"
+      +(separa && selPassato?'<span class="ev-acapo"></span>'+sotto.map(e=>tabEv(e,'pass')).join(''):'')+'</div>';
   }
-  eventi.forEach(e=>{ if(sel==='tutti'||sel===e.id) h+=cardEvento(e, S.turni.filter(t=>t.evento_id===e.id), sel!=='tutti'); });
-  if(senza.length && (sel==='tutti'||sel==='senza')) h+=cardEvento(null, senza, sel!=='tutti');
+  const tutti=sel==='tutti';
+  sopra.forEach(e=>{ if(tutti||sel===e.id) h+=cardEvento(e, S.turni.filter(t=>t.evento_id===e.id), !tutti); });
+  if(senza.length && (tutti||sel==='senza')) h+=cardEvento(null, senza, !tutti);
+  // in "Tutti" i passati stanno in fondo, chiusi; in "Passati" si vedono solo loro
+  if(sotto.length && tutti) h+=`<details class="ev-passati"${S.passatiAperti?' open':''} ontoggle="S.passatiAperti=this.open"><summary>Eventi passati (${sotto.length})</summary>`
+    +sotto.map(e=>cardEvento(e, S.turni.filter(t=>t.evento_id===e.id), false)).join('')+'</details>';
+  sotto.forEach(e=>{ if(sel==='passati'||sel===e.id) h+=cardEvento(e, S.turni.filter(t=>t.evento_id===e.id), sel===e.id); });
   m.innerHTML=h;
-  const at=m.querySelector('.ev-tab[aria-pressed=true]'); if(at && sel!=='tutti') at.scrollIntoView({block:'nearest',inline:'center'});
 }
 function periodoEvento(e){
   const f=d=>{ const [y,m,g]=d.split('-').map(Number); return new Date(y,m-1,g).toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short'}); };
