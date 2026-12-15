@@ -130,9 +130,7 @@ body.tab-full{overflow:hidden}
 body.tab-full .full-barra{display:flex;position:fixed;left:0;right:0;top:0;height:40px;z-index:60;align-items:center;gap:10px;padding:0 10px;padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right));background:var(--nero);color:#fff;font-size:.85rem}
 body.tab-full .full-barra span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body.tab-full .full-barra .btn{background:#fff;color:var(--ink)}
-body.tab-full .griglia.schermo{position:fixed;left:0;right:0;top:40px;bottom:0;z-index:55;overflow:auto;border:0;border-radius:0;padding-left:env(safe-area-inset-left);padding-bottom:env(safe-area-inset-bottom)}
-body.tab-full .griglia.schermo thead th{position:sticky;top:0;background:var(--card);z-index:2}
-body.tab-full .griglia.schermo thead th.nome{z-index:3}
+body.tab-full .griglia.schermo{position:fixed;left:0;right:0;top:40px;bottom:0;z-index:55;overflow:auto;max-height:none;border:0;border-radius:0;padding-left:env(safe-area-inset-left);padding-bottom:env(safe-area-inset-bottom)}
 @media print{
   @page{size:A4 landscape;margin:8mm}
   body.stampa-cand{background:#fff}
@@ -306,6 +304,18 @@ body.tab-full .griglia.schermo thead th.nome{z-index:3}
 .griglia th.ev::after{content:'';display:block;height:3px;background:var(--water);border-radius:2px;margin-top:2px}
 .griglia .nome{position:sticky;left:0;background:var(--card);text-align:left;font-weight:600;padding:4px 10px;white-space:nowrap;z-index:1}
 .fx{display:flex;gap:2px;justify-content:center}
+/* tabella Candidature a schermo: scorre solo lei, in entrambe le direzioni; alta al massimo lo spazio sotto la barra
+   in alto (--hdr la misura misuraHeader()) meno quello che c'è sotto (legenda, --sotto: misuraSotto()), così arrivati
+   in fondo alla pagina la tabella è ancora tutta visibile, intestazione compresa. Intestazione con le date ferma in alto, colonna dei nomi ferma a sinistra,
+   cella d'angolo ferma in entrambi i casi, riga dei totali ferma in basso. border-collapse:separate perché con
+   "collapse" i bordi non seguono le celle ferme. */
+.griglia.schermo{overflow:auto;max-height:calc(100vh - var(--hdr,110px) - var(--sotto,0px));max-height:calc(100dvh - var(--hdr,110px) - var(--sotto,0px));overscroll-behavior-x:contain}
+.griglia.schermo table{border-collapse:separate;border-spacing:0}
+.griglia.schermo thead th{position:sticky;top:0;background:var(--card);z-index:3;box-shadow:0 1px 0 var(--line),0 4px 5px -3px rgba(0,0,0,.18)}
+.griglia.schermo tbody .nome{z-index:2;box-shadow:1px 0 0 var(--line),4px 0 5px -3px rgba(0,0,0,.15)}
+.griglia.schermo thead th.nome{left:0;z-index:4;box-shadow:1px 0 0 var(--line),0 1px 0 var(--line),3px 3px 6px -3px rgba(0,0,0,.2)}
+.griglia.schermo tr.tot td{position:sticky;bottom:0;background:var(--card);z-index:3;border-top:0;box-shadow:0 -2px 0 var(--line),0 -4px 5px -3px rgba(0,0,0,.12)}
+.griglia.schermo tr.tot td.nome{z-index:4;box-shadow:1px 0 0 var(--line),0 -2px 0 var(--line),3px -3px 6px -3px rgba(0,0,0,.15)}
 .fx button{width:22px;height:22px;border:1px solid var(--line);border-radius:4px;background:#fff;font:700 .7rem var(--fc);color:#B5B6B9;padding:0}
 .fx button.si{background:var(--ok);border-color:var(--ok);color:#fff}
 .fx button.si.altrove{opacity:.35}
@@ -663,7 +673,7 @@ async function dopoLogin(user){
   if(conAvviso){ S.tab='messaggi'; history.replaceState(null,'',location.pathname+location.hash); }
   await caricaTutto();
   if(conAvviso) apriChatDaAvviso(daAvviso);
-  else if(v) requestAnimationFrame(()=>{ const g=document.querySelector('.griglia'); if(g) g.scrollLeft=v.sx||0; window.scrollTo(0,v.y||0); });
+  else if(v) requestAnimationFrame(()=>{ const g=document.querySelector('.griglia'); if(g){ g.scrollLeft=v.sx||0; g.scrollTop=v.sy||0; } window.scrollTo(0,v.y||0); });
   Notifiche.riallinea('org', salvaPushOrg);
   Notifiche.ascolta(apriChatDaAvviso);
 }
@@ -673,7 +683,7 @@ function salvaVista(){
   if(!S.me) return;
   const g=document.querySelector('.griglia');
   try{ sessionStorage.setItem('ft-vista', JSON.stringify({ tab:S.tab, mese:S.mese, candVista:S.candVista, filtroRighe:S.filtroRighe,
-    sediEscluse:S.sediEscluse?[...S.sediEscluse]:null, collabSel:S.collabSel?[...S.collabSel]:null, sx:g?g.scrollLeft:0, y:window.scrollY })); }catch(_){}
+    sediEscluse:S.sediEscluse?[...S.sediEscluse]:null, collabSel:S.collabSel?[...S.collabSel]:null, sx:g?g.scrollLeft:0, sy:g?g.scrollTop:0, y:window.scrollY })); }catch(_){}
 }
 function leggiVista(){
   let v; try{ v=JSON.parse(sessionStorage.getItem('ft-vista')||'null'); }catch(_){ v=null; }
@@ -737,6 +747,23 @@ async function caricaTutto(){ await caricaAnagrafiche(); await caricaMese(); dis
 async function ricarica(){ await caricaMese(); disegna(); }
 
 // ---------- struttura ----------
+// altezza reale della barra in alto (logo + schede, che sul telefono può andare a capo): serve alla tabella
+// Candidature per occupare esattamente lo spazio sotto. Si rimisura se la barra cambia altezza (rotazione, zoom...).
+let roHdr=null;
+function misuraHeader(){
+  const h=document.querySelector('#app>header'); if(!h) return;
+  const fissa=()=>document.documentElement.style.setProperty('--hdr', Math.ceil(h.getBoundingClientRect().height)+'px');
+  fissa();
+  if(roHdr) roHdr.disconnect();
+  if(window.ResizeObserver){ roHdr=new ResizeObserver(fissa); roHdr.observe(h); }
+}
+// spazio della pagina sotto la tabella Candidature (legenda e margine): vedi .griglia.schermo
+function misuraSotto(){
+  const g=document.querySelector('.griglia.schermo'); if(!g) return;
+  const sotto=document.documentElement.scrollHeight-(g.getBoundingClientRect().bottom+window.scrollY);
+  document.documentElement.style.setProperty('--sotto', Math.max(0,Math.min(Math.ceil(sotto),200))+'px');
+}
+window.addEventListener('resize', ()=>requestAnimationFrame(misuraSotto));
 function disegna(){
   const tabs=[['turni','Eventi'],['disponibilita','Candidature'],['collaboratori','Collaboratori'],['messaggi','Fay Chat'],['piscine','Sedi'],['postazioni','Postazioni'],['incassi','Incassi'],['riepilogo','Riepilogo']];
   document.getElementById('app').innerHTML = `
@@ -746,6 +773,7 @@ function disegna(){
     <div class="corsia"></div>
   </header>
   <main id="main"></main>`;
+  misuraHeader();
   ({turni:vistaTurni, disponibilita:vistaDisp, collaboratori:vistaCollab, messaggi:vistaMessaggi, piscine:vistaPiscine, postazioni:vistaPostazioni, incassi:vistaIncassiRep, riepilogo:vistaRiepilogo})[S.tab]();
   // se il dettaglio di un turno è aperto, lo aggiorna con i dati nuovi (o lo chiude se il turno non esiste più)
   const d=document.getElementById('dlg');
@@ -2913,6 +2941,9 @@ function formProponi(includi){
 // ---------- DISPONIBILITÀ ----------
 function vistaDisp(){
   const m=document.getElementById('main');
+  // la tabella ora scorre anche in verticale al suo interno: ridisegnandola (es. dopo un tocco su una casella)
+  // si resta alla stessa riga, se si sta guardando lo stesso mese
+  const g0=m.querySelector('.griglia.schermo'), sy0=g0 && g0.dataset.mese===String(S.mese) ? g0.scrollTop : 0;
   const attivi=S.collab.filter(c=>c.attivo);
   // divisione per sede: una colonna per ogni turno della sede scelta
   const turniOk=S.turni.filter(t=>!t.annullato);
@@ -2968,6 +2999,7 @@ function vistaDisp(){
   }).join('');
   S.candImg={turniV:turniT,righe,nScelte,soloAss,soloCand:soloCand&&!sel,fonte,sedi:sediTit,filtro:soloAss?'solo assegnati':soloCand||sel?'':'tutti i collaboratori'};
   m.innerHTML=h;
+  const g1=m.querySelector('.griglia.schermo'); if(g1){ misuraSotto(); g1.dataset.mese=String(S.mese); if(sy0) g1.scrollTop=sy0; }
   document.body.classList.toggle('tab-full', !!S.tabFull);
 }
 // soloAss: si vedono solo le stelle (in squadra); le candidature restano nascoste e le caselle vuote non si toccano,
