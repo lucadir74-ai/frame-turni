@@ -10,8 +10,8 @@
 <link rel="manifest" href="manifest-org.webmanifest">
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-title" content="Turni">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!-- Font in locale (cartella fonts): nessuna richiesta a Google Fonts -->
+<link href="fonts/fonts.css" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 <script src="notifiche.js"></script>
@@ -2812,7 +2812,8 @@ ${pc.map(v=>`<tr><td>${esc(v.nome)}</td><td>${v.turni}</td><td>${eur(v.imp)}</td
 // ---------- REPORT: PDF da scaricare oppure stampa ----------
 // modo 'stampa': apre la pagina e la finestra di stampa.
 // modo 'pdf': impagina la stessa pagina in una cornice nascosta e scarica un vero file .pdf (A4).
-const FONT_REPORT='<link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700&display=swap" rel="stylesheet">';
+// indirizzo completo: il report si apre in una finestra/cornice a parte
+const FONT_REPORT='<link href="'+new URL('fonts/fonts.css',location.href).href+'" rel="stylesheet">';
 const LIB_PDF=['https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js','https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js'];
 function apriReport(html,nome,modo){
   html=html.replace('</head>',FONT_REPORT+'</head>');
