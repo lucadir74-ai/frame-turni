@@ -84,7 +84,9 @@ main{max-width:1100px;margin:0 auto;padding:16px}
   .ev-riga .chev{grid-column:4;grid-row:1/span 2}
 }
 .evento.aperta{margin:4px 0 14px;box-shadow:0 2px 10px rgba(0,0,0,.08)}
-.ev-chiudi{flex:none;align-self:flex-start}
+.ev-chiudi{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;margin:-4px 0 10px;padding:8px;border:1px solid var(--line);border-radius:8px;background:#f3f3f3;color:var(--ink);font:700 .92rem var(--fc);cursor:pointer}
+.ev-chiudi:hover{background:#e8e8e8}
+.ev-chiudi.giu{margin:10px 0 0}
 .ev-passati{margin-top:18px}
 .ev-passati>summary{cursor:pointer;font-weight:700;color:var(--muted);padding:10px 4px;border-top:1px dashed var(--line)}
 .ev-passati[open]>summary{margin-bottom:8px}
@@ -225,7 +227,9 @@ body.tab-full .griglia.schermo{position:fixed;left:0;right:0;top:40px;bottom:0;z
 .gcr{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 8px;padding:7px 8px;border-bottom:1px solid var(--line);border-radius:8px}
 .gcr{background:#fff}
 .gcr.sq{background:#F1F8F3;margin:2px 0;border-left:4px solid var(--ok);padding-left:8px}
-.gcr.fuori{opacity:.5}
+.gcr.fuori{background:#F4F4F5}
+.gcr.fuori .gcn{opacity:.55}
+.gcr.fuori .gcb .btn{border-style:dashed}
 .gcr .stella{color:var(--water)}
 .gcn{flex:1 1 200px;min-width:0}
 .gcb{display:flex;flex-wrap:wrap;gap:6px}
@@ -932,10 +936,10 @@ function cardEvento(e, turni, solo, lista){
   const completo=eventoCompleto(validi);
   const vediTurni = lista || aperto;
   let h=`<div class="evento ${completo?'completo':''} ${lista?'aperta':''}" style="--c:${coloreSede(p)}">
+    ${lista?`<button type="button" class="ev-chiudi" onclick="scegliEvento('')">▴ Chiudi</button>`:''}
     <div class="ev-head"><div><b>${esc(e?.nome||p.nome)}</b>${completo?`<span class="ev-ok">✓ Squadre e postazioni complete${pubb<validi.length?' · da pubblicare':''}</span>`:''}${e && e.nome && e.nome!==p.nome?` <span class="note">${esc(p.nome)}</span>`:''}
       <div class="note">${e?periodoEvento(e)+(fasce?' · '+fasce:'')+' · '+e.fotografi+' foto + '+e.stampatori+' stampa':'Turni senza evento'}</div>
-      ${e && !S.postMancanti?`<div class="note">🖨 Postazioni: ${postDiEvento(e).length?testoPostEvento(e)+(!haCentrale(e)?' · <span style="color:var(--warn)">nessuna centrale</span>':''):'<span style="color:var(--warn)">nessuna assegnata</span>'}</div>`:''}</div>
-      ${lista?`<button type="button" class="btn pic ev-chiudi" onclick="scegliEvento('')">Chiudi ▴</button>`:''}</div>
+      ${e && !S.postMancanti?`<div class="note">🖨 Postazioni: ${postDiEvento(e).length?testoPostEvento(e)+(!haCentrale(e)?' · <span style="color:var(--warn)">nessuna centrale</span>':''):'<span style="color:var(--warn)">nessuna assegnata</span>'}</div>`:''}</div></div>
     <div class="ev-stat"><span>${turni.length} turni questo mese</span>${validi.length?`${statCand}<span>squadre pubblicate ${pubb}/${validi.length}</span>`:''}${ann?`<span class="ko">annullati ${ann}</span>`:''}</div>
     <div class="azioni">${lista?'':`<button class="btn pic ${aperto?'':'pri'}" onclick="apriEvento('${key}',${!aperto})">${aperto?'Nascondi turni':'Mostra turni'}</button>`}
       ${e && validi.length>pubb?`<button class="btn pic pri" onclick="pubblicaEvento('${e.id}')">Pubblica squadre (${validi.length-pubb})</button>`:''}
@@ -946,6 +950,8 @@ function cardEvento(e, turni, solo, lista){
   if(vediTurni && turni.length) h+='<div class="ev-giorni">'+[...new Set(turni.map(t=>t.data))].map(g=>{
     const [y,m,d]=g.split('-').map(Number), giorno=new Date(y,m-1,d).toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short'});
     return `<div class="gr"><div class="gr-d">${giorno}</div><div class="gr-t">${turni.filter(t=>t.data===g).map(rigaTurno).join('')}</div></div>`; }).join('')+'</div>';
+  // scheda lunga: "Chiudi" anche in fondo
+  if(lista && turni.length>3) h+=`<button type="button" class="ev-chiudi giu" onclick="scegliEvento('')">▴ Chiudi</button>`;
   return h+'</div>';
 }
 // squadra completa = assegnati tutti i fotografi e gli stampatori richiesti (pubblicata o no)
@@ -2293,9 +2299,11 @@ function formAssegna(id){
     else if(st.disp) d='<span class="ok">Candidato</span>';
     else d='Non candidato';
     const info=[RUOLI[c.ruolo], '<span class="stelle">'+stelle(c.livello)+'</span>', c.auto?'🚗 macchina':'senza macchina', st.nelMese+' turni nel mese'].join(', ');
+    // già in squadra altrove alla stessa ora: i tasti spostano (toglie di là e mette qui), non aggiungono una seconda squadra
+    const fn = st.conflitto ? 'spostaDaDialog' : 'assegna', pre = st.conflitto ? 'Sposta qui: ' : '';
     const b = st.giaQui ? `<button class="btn pic del" onclick="togliDaDialog('${st.giaQui.id}','${t.id}')">Togli</button>`
-      : (c.ruolo!=='S'?`<button class="btn pic" onclick="assegna('${t.id}','${c.id}','F')">Foto</button>`:'')
-      + (c.ruolo!=='F'?`<button class="btn pic" onclick="assegna('${t.id}','${c.id}','S')">Stampa</button>`:'');
+      : (c.ruolo!=='S'?`<button class="btn pic" onclick="${fn}('${t.id}','${c.id}','F')">${pre}${pre?'foto':'Foto'}</button>`:'')
+      + (c.ruolo!=='F'?`<button class="btn pic" onclick="${fn}('${t.id}','${c.id}','S')">${pre}${pre?'stampa':'Stampa'}</button>`:'');
     return `<div class="cand"><span class="n">${esc(c.nome)}</span><span class="b">${b}</span><span class="d">${d}<br>${info}</span></div>`;
   }).join('') || '<div class="vuoto">Nessun collaboratore attivo.</div>'}`;
   apriDialog('Assegna persone', h, null, null, 'Fatto');
@@ -2304,6 +2312,7 @@ async function assegna(tid,cid,ruolo){
   if(errore((await sb.from('tp_assegnazioni').insert({turno_id:tid, collaboratore_id:cid, ruolo})).error)) return;
   await caricaMese(); vistaTurni(); formAssegna(tid);
 }
+async function spostaDaDialog(tid,cid,ruolo){ if(await spostaAss(tid,cid,ruolo)) formAssegna(tid); }
 async function togliDaDialog(aid,tid){
   if(errore((await sb.from('tp_assegnazioni').delete().eq('id',aid)).error)) return;
   await caricaMese(); vistaTurni(); formAssegna(tid);
@@ -3425,9 +3434,11 @@ function elencoPersone(t){
   const nasc=sedeNascosta(t.piscina_id);
     const riga = ({c,a,cand,virt}) => {
       const info=`<small class="note">${RUOLI[c.ruolo]||''} · <span class="stelle">${stelle(c.livello||0)}</span>${c.auto?' · 🚗':''}${virt?' · <span title="Si è candidato per tutto il giorno: vale anche per mattina e pomeriggio">disponibile tutto il giorno</span>':''}</small>`;
-      // piscine: chi è già in squadra in un'altra sede alla stessa ora resta candidato qui, ma in grigio e senza pulsanti
+      // piscine: chi è già in squadra in un'altra sede alla stessa ora resta candidato qui, in grigio, con i soli tasti "Sposta qui"
       const fuori = !a && nasc && giaInSquadraAltrove(c.id,t);
-      if(fuori) return `<div class="gcr fuori" title="${esc(testoAltrove(fuori))}"><div class="gcn"><b>${esc(c.nome)}</b> ${info}<div class="note">In squadra a <b>${esc((piscinaById(fuori.piscina_id)||{nome:'?'}).nome)}</b> ${hm(fuori.ora_inizio)}–${hm(fuori.ora_fine)}</div></div></div>`;
+      // tasti "Sposta qui": la toglie dall'altra squadra e la mette in questa, in un passo solo (spostaAss)
+      if(fuori) return `<div class="gcr fuori" title="${esc(testoAltrove(fuori))}"><div class="gcn"><b>${esc(c.nome)}</b> ${info}<div class="note">In squadra a <b>${esc((piscinaById(fuori.piscina_id)||{nome:'?'}).nome)}</b> ${hm(fuori.ora_inizio)}–${hm(fuori.ora_fine)}</div></div>
+        <div class="gcb">${c.ruolo!=='S'?`<button type="button" class="btn pic" onclick="spostaAss('${t.id}','${c.id}','F')">Sposta qui: foto</button>`:''}${c.ruolo!=='F'?`<button type="button" class="btn pic" onclick="spostaAss('${t.id}','${c.id}','S')">Sposta qui: stampa</button>`:''}</div></div>`;
       // a squadra pubblicata: la risposta del ragazzo (solo con il database aggiornato) e se il WhatsApp è partito
       const risp = a && t.pubblicato && ('risposta' in a)
         ? ' · '+(a.risposta==='si' ? '<span class="ok">👁 visualizzato</span>' : '⏳ non ancora visualizzato')+(a.avvisato_il?' · ✉ avvisato':'') : '';
@@ -3501,6 +3512,40 @@ async function aggiornaDopo(){ if(document.getElementById('gc')) return dopoGC()
 async function assegnaGC(tid,cid,ruolo){
   if(errore((await sb.from('tp_assegnazioni').insert({turno_id:tid, collaboratore_id:cid, ruolo})).error)) return;
   await aggiornaDopo();
+}
+// SPOSTA: la persona è in squadra in un altro turno alla stessa ora (grigia qui). La mette in squadra in questo turno
+// e la toglie da quello/i a orari sovrapposti, in un passo solo. Prima aggiunge, poi toglie: se togliere non riesce,
+// annulla l'aggiunta (così non resta mai in due squadre alla stessa ora, e non resta mai senza la vecchia per errore).
+// La candidatura nel vecchio turno resta. Restituisce true se lo spostamento è fatto.
+async function spostaAss(tid,cid,ruolo){
+  const t=S.turni.find(x=>x.id===tid); if(!t) return false;
+  const c=collabById(cid)||{nome:'Questa persona'};
+  const vecchie=S.ass.filter(a=>a.collaboratore_id===cid && a.turno_id!==tid).map(a=>({a, t:S.turni.find(x=>x.id===a.turno_id)}))
+    .filter(({t:x})=>x && !x.annullato && x.data===t.data && siSovrappone(x,t));
+  if(!vecchie.length){ await assegnaGC(tid,cid,ruolo); return true; }
+  if(S.ass.some(a=>a.turno_id===tid && a.collaboratore_id===cid)){ toast(c.nome+' è già in questa squadra.',true); return false; }
+  const parola=ruolo==='F'?'foto':'stampa', sedeT=(piscinaById(t.piscina_id)||{nome:'?'}).nome;
+  const dove=({t:x})=>(piscinaById(x.piscina_id)||{nome:'?'}).nome+' '+hm(x.ora_inizio)+'–'+hm(x.ora_fine);
+  const pubb=vecchie.filter(v=>v.t.pubblicato);
+  let msg='Sposto '+c.nome+' da '+vecchie.map(dove).join(' e ')+' a '+sedeT+' '+hm(t.ora_inizio)+'–'+hm(t.ora_fine)+' come '+parola+'?\n\n'
+    +'Esce dalla squadra di '+vecchie.map(dove).join(' e ')+' (la candidatura resta) e lì si libera un posto.';
+  if(pubb.length) msg+='\n\nAttenzione: la squadra di '+pubb.map(dove).join(' e ')+' è già pubblicata e '+c.nome+' la vede nel calendario: dopo lo spostamento avvisa del cambio.';
+  if(c.ruolo && c.ruolo!=='FS' && c.ruolo!==ruolo) msg+='\n\nNel profilo '+c.nome+' è '+(RUOLI[c.ruolo]||c.ruolo).toLowerCase()+'.';
+  if(!confirm(msg)) return false;
+  const ins=await sb.from('tp_assegnazioni').insert({turno_id:tid, collaboratore_id:cid, ruolo}).select('id');
+  if(errore(ins.error)) return false;
+  const nuovo=ins.data && ins.data[0] && ins.data[0].id;
+  const r=await sb.from('tp_assegnazioni').delete().in('id',vecchie.map(v=>v.a.id)).select('id');
+  if(r.error || !r.data || r.data.length<vecchie.length){
+    // non sono riuscito a toglierlo dalla vecchia squadra: tolgo anche la nuova, così tutto torna com'era
+    const annullo = nuovo ? await sb.from('tp_assegnazioni').delete().eq('id',nuovo).select('id') : null;
+    const tolteVecchie = r.data ? r.data.length : 0, annullato = annullo && !annullo.error && annullo.data && annullo.data.length;
+    toast(!tolteVecchie && annullato ? 'Spostamento non riuscito: '+c.nome+' resta dov\'era. Ricarica la pagina e riprova.'
+      : 'Spostamento riuscito solo in parte: controlla le squadre di '+c.nome+' ('+[...vecchie.map(dove), sedeT].join(', ')+').', true);
+    await aggiornaDopo(); return false;
+  }
+  toast('Fatto: '+c.nome+' ora è in squadra a '+sedeT+' come '+parola+'.'+(t.pubblicato||pubb.length?' Ricordati di avvisare del cambio.':''));
+  await aggiornaDopo(); return true;
 }
 // cambia foto ⇄ stampa per chi è già in squadra, senza toglierlo e rimetterlo
 async function cambiaRuoloGC(aid){
