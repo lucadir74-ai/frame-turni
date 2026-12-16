@@ -456,6 +456,7 @@ dialog.largo{width:min(760px,96vw)}
 .ecgt.ann{border-left-color:var(--red);background:#FAFAFA}
 .ecr{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
 .ecr select,.ecr input{border:1px solid var(--line);border-radius:6px;padding:5px;font:inherit}
+input.ora{min-width:92px;background:#fff;cursor:pointer}
 /* bottoni secondari: tutti visibili su computer, in un menu su telefono */
 .altre{position:relative;display:contents}
 .altre-t{display:none}
@@ -515,12 +516,13 @@ function spostaMese(ym,n){ let [y,m]=ym.split('-').map(Number); m+=n; while(m>12
 function nomeMese(ym){ const [y,m]=ym.split('-').map(Number); return new Date(y,m-1,1).toLocaleDateString('it-IT',{month:'long',year:'numeric'}); }
 function nomeGiorno(d){ const [y,m,g]=d.split('-').map(Number); return new Date(y,m-1,g).toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long'}); }
 function hm(t){ return (t||'').slice(0,5); }
-// menu a tendina per gli orari (ogni 30 minuti; l'orario già salvato compare comunque anche se non è su questa griglia)
+// campo orario del telefono (su Android il quadrante a orologio, come «altro orario…» di Primo Giocatore):
+// qualsiasi minuto, quindi anche i quarti d'ora (10:15, 10:45…). Il valore resta "HH:MM" come con la vecchia tendina.
+// Niente "required": i campi nascosti (es. "tutto il giorno" quando si sceglie "solo mattina") bloccherebbero il salvataggio
+// senza dire nulla; i campi vuoti li controllano già leggiFasce e gli altri controlli prima di salvare.
 function selOra(name, val, o={}){
-  val=hm(val||''); const v=[];
-  for(let m=360; m<=1410; m+=(o.passo||30)) v.push(pad(Math.floor(m/60))+':'+pad(m%60));
-  if(val && !v.includes(val)){ v.push(val); v.sort(); }
-  return `<select name="${name}"${o.label?` aria-label="${esc(o.label)}"`:''}>${o.vuoto?'<option value="">—</option>':''}${v.map(x=>`<option ${x===val?'selected':''}>${x}</option>`).join('')}</select>`;
+  val=hm(val||'');
+  return `<input type="time" class="ora" name="${name}" value="${esc(val)}"${o.label?` aria-label="${esc(o.label)}"`:''}>`;
 }
 function stelle(n){ return '★'.repeat(n)+'☆'.repeat(5-n); }
 function puntini(n){ return '<span class="imp" title="Importanza '+n+' su 5">'+[1,2,3,4,5].map(i=>'<i class="'+(i<=n?'on':'')+'"></i>').join('')+'</span>'; }
@@ -575,10 +577,10 @@ function leggiFasce(modo, v){
     if(i>='13:00'||fi<'15:00') return 'Per “tutto il giorno” l\'orario deve iniziare prima delle 13 e finire dalle 15 in poi (altrimenti usa mattina o pomeriggio).';
     nf.G=[i,fi]; return nf;
   }
-  for(const [k,nome] of [['M','mattina'],['P','pomeriggio']]){
+  for(const [k,nome] of [['M','della mattina'],['P','del pomeriggio']]){
     const [i,fi]=v[k]||[];
     if(!i&&!fi) continue;
-    if(!i||!fi||fi<=i) return 'Controlla gli orari del '+nome+'.';
+    if(!i||!fi||fi<=i) return 'Controlla gli orari '+nome+'.';
     nf[k]=[i,fi];
   }
   if(!nf.M && !nf.P) return 'Serve almeno la mattina o il pomeriggio.';
@@ -1127,7 +1129,7 @@ function formTurno(id){
     const base={ piscina_id:f.piscina_id.value, fotografi:+f.fotografi.value, stampatori:+f.stampatori.value, note:f.note.value.trim()||null };
     if(t){
       const rec={...base, data:f.data.value, ora_inizio:f.ora_inizio.value, ora_fine:f.ora_fine.value};
-      if(rec.ora_fine<=rec.ora_inizio){ toast('L\'ora di fine deve essere dopo l\'inizio.',true); return false; }
+      if(!rec.ora_inizio || !rec.ora_fine || rec.ora_fine<=rec.ora_inizio){ toast('L\'ora di fine deve essere dopo l\'inizio.',true); return false; }
       if(errore((await sb.from('tp_turni').update(rec).eq('id',t.id)).error)) return false;
       if(rec.data.slice(0,7)!==S.mese) S.mese=rec.data.slice(0,7);
       toast('Turno salvato.'); await ricarica(); return;
